@@ -6,6 +6,7 @@ export const COURIER_OPTIONS = [
   'India Post',
   'Professional Couriers',
   'Shree Tirupati Courier',
+  'RapidShyp',
   'Other',
 ] as const;
 
@@ -22,6 +23,7 @@ export function buildTrackingUrl(courier?: string, trackingNumber?: string): str
   if (c.includes('xpress')) return `https://www.xpressbees.com/track/${enc}`;
   if (c.includes('india post') || c.includes('indiapost')) return `https://www.indiapost.gov.in/_layouts/15/dop.Portal.depts.BLVW/forms/trackandtrace.aspx?ItemId=${enc}`;
   if (c.includes('tirupati')) return `https://tirupaticourier.com/track?waybill=${enc}`;
+  if (c.includes('rapidshyp') || c.includes('rapid shyp')) return `https://app.rapidshyp.com/t/${enc}`;
   // Professional Couriers, Other/unknown, etc. — no public tracker link.
   return undefined;
 }

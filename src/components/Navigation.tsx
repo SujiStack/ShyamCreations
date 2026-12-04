@@ -63,7 +63,7 @@ export const Navigation: React.FC<NavigationProps> = ({
               <img
                 src="/ShyamCreation.png"
                 alt="Shyam Creations logo"
-                className="h-9 w-9 md:h-10 md:w-10 shrink-0"
+                className="h-9 w-9 md:h-10 md:w-10 shrink-0 rounded-md object-cover"
               />
               <span>
                 <span className="font-serif text-xl md:text-2xl font-semibold text-[#2B231A] tracking-tight group-hover:opacity-85 transition-opacity">

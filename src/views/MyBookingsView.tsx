@@ -516,9 +516,14 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
     }
   };
 
-  // Combine bookings for unified view
-  const allHenna = fetchedHennaBookings ?? hennaBookings;
-  const allJewellery = fetchedJewelleryRentals ?? jewelleryRentals;
+  // Combine bookings for unified view.
+  // Privacy gate: do NOT fall back to the full props list (which contains
+  // every customer's bookings) until the visitor has either signed in or
+  // explicitly looked themselves up by phone/ref. Otherwise "My Bookings"
+  // would expose all customers' data to anyone who clicks it.
+  const canShowList = !!customerUser || hasSearched;
+  const allHenna = canShowList ? (fetchedHennaBookings ?? hennaBookings) : [];
+  const allJewellery = canShowList ? (fetchedJewelleryRentals ?? jewelleryRentals) : [];
 
   const displayedBookings = activeTab === 'all'
     ? [...allHenna, ...allJewellery]

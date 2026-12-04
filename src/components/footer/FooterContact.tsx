@@ -61,7 +61,7 @@ export const FooterContact: React.FC = () => {
           </svg>
         </a>
         <a
-          href="https://youtube.com/@shyamcreations"
+          href="https://youtube.com/@ShyamCreationStudio"
           target="_blank"
           rel="noreferrer"
           className="w-9 h-9 rounded-full bg-[#FF0000] text-white flex items-center justify-center hover:bg-[#CC0000] transition-all shadow-md"
