@@ -251,14 +251,12 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
       setHasSearched(true);
 
       const totalCount = hennaResults.length + jewelleryResults.length;
-      if (totalCount > 0) {
-        setSearchMessage(
-          `✓ Found ${hennaResults.length} Mehendi Appointment(s) and ${jewelleryResults.length} Jewellery Order(s) for ${customerUser ? customerUser.name : query}.`
-        );
-      } else {
+      if (totalCount === 0) {
         setSearchMessage(
           `No appointments or orders found for "${query}". Please check your mobile number or place a new booking.`
         );
+      } else {
+        setSearchMessage('');
       }
     } catch (err) {
       console.error('Fetch error:', err);
@@ -370,7 +368,7 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
         setFetchedHennaBookings(combined.hennaBookings);
         setFetchedJewelleryRentals(combined.jewelleryRentals);
         setHasSearched(true);
-        setSearchMessage(`✓ Found ${combined.hennaBookings.length} Mehendi Appointment(s) and ${combined.jewelleryRentals.length} Jewellery Order(s) for ${trimmed}.`);
+        setSearchMessage('');
         openRescheduleModal(foundBooking as any, kind);
       } catch (err) {
         console.error('Reschedule verification failed:', err);
