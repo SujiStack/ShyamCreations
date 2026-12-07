@@ -269,7 +269,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
 
         {/* Tab Switcher (Visible in Sign In and Sign Up) */}
         {(authMode === 'signin' || authMode === 'signup') && (
-          <div className="grid grid-cols-2 p-1.5 bg-[#101311] border-b border-[#2a2f2b]">
+          <div className="grid grid-cols-2 p-1 bg-[#101311] border-b border-[#2a2f2b]">
             <button
               id="tab-btn-signin"
               type="button"
@@ -278,9 +278,9 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                 setErrorMessage(null);
                 setSuccessMessage(null);
               }}
-              className={`py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
+              className={`py-2.5 px-3 text-center text-xs font-semibold rounded-lg transition-all cursor-pointer ${
                 authMode === 'signin'
-                  ? 'bg-[#E0B45F] text-[var(--sc-surface-alt)] shadow-md'
+                  ? 'bg-[#E0B45F] text-[#1c1917]'
                   : 'text-[#a39c91] hover:text-white'
               }`}
             >
@@ -294,9 +294,9 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                 setErrorMessage(null);
                 setSuccessMessage(null);
               }}
-              className={`py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
+              className={`py-2.5 px-3 text-center text-xs font-semibold rounded-lg transition-all cursor-pointer ${
                 authMode === 'signup'
-                  ? 'bg-[#E0B45F] text-[var(--sc-surface-alt)] shadow-md'
+                  ? 'bg-[#E0B45F] text-[#1c1917]'
                   : 'text-[#a39c91] hover:text-white'
               }`}
             >

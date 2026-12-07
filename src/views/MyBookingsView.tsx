@@ -626,7 +626,7 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
   };
 
   return (
-    <div className="pt-24 pb-20 px-4 md:px-8 max-w-6xl mx-auto min-h-screen bg-[var(--sc-bg-soft)]">
+    <div className="pt-40 lg:pt-24 pb-20 px-4 md:px-8 max-w-6xl mx-auto min-h-screen bg-[var(--sc-bg-soft)]">
       {/* Header */}
       <div className="mb-8">
         <p className="text-[11px] font-bold uppercase tracking-[0.25em] text-[var(--sc-emerald-dark)]">Shyam Creations</p>
@@ -707,7 +707,7 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
       </section>
 
       {/* Tabs */}
-      <div className="mb-6 flex gap-1.5 rounded-2xl border border-[var(--sc-border)] bg-[var(--sc-surface)] p-1.5" role="tablist" aria-label="Filter bookings">
+      <div className="mb-6 flex gap-1.5 rounded-2xl bg-[var(--sc-surface)] p-1.5" role="tablist" aria-label="Filter bookings">
         {([
           { id: 'all' as const, label: 'All', icon: 'layers', count: allHenna.length + allJewellery.length },
           { id: 'henna' as const, label: 'Mehendi', icon: 'palette', count: allHenna.length },
@@ -718,7 +718,7 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
             role="tab"
             aria-selected={activeTab === tab.id}
             onClick={() => handleTabSwitch(tab.id)}
-            className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors ${
+            className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-sm font-medium transition-colors ${
               activeTab === tab.id
                 ? 'bg-[var(--sc-emerald-deep)] text-[var(--sc-emerald-lux)] shadow-xs'
                 : 'text-[var(--sc-text-dim)] hover:bg-[var(--sc-accent-warm)] hover:text-[var(--sc-text)]'

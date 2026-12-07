@@ -1,6 +1,7 @@
 import React from 'react';
 import { CartItem, Product } from '../types';
 import { calcMixedBag, formatINR, parsePriceAmount } from '../lib/rentalCalc';
+import { ProductImage } from './ProductImage';
 
 // The bag has no rental-period picker (that happens at checkout), so the
 // drawer previews rent using the same default as checkout: 3 days.
@@ -92,7 +93,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       const maxStock = item.product.stock ?? 1;
       return (
         <div key={item.productId} className="p-3 bg-[var(--sc-surface)] border border-[var(--sc-border)]/40 rounded-2xl shadow-xs flex gap-3 relative group">
-          <img src={item.product.images[0]} alt={item.product.name}
+          <ProductImage src={item.product.images[0]} alt={item.product.name}
             onClick={() => { if (onSelectProduct) { onSelectProduct(item.product); onClose(); } }}
             className="w-16 h-16 object-cover rounded-xl bg-[var(--sc-accent-warm)] cursor-pointer hover:opacity-90 transition-opacity shrink-0" />
           <div className="flex-1 flex flex-col justify-between min-w-0">

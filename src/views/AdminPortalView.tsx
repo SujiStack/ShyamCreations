@@ -28,6 +28,7 @@ import {
 } from '../lib/supabase';
 import { formatDateDDMMYY } from '../lib/dateFormat';
 import { DateInputDDMMYY } from '../components/DateInputDDMMYY';
+import { ProductImage } from '../components/ProductImage';
 
 interface AdminPortalViewProps {
   products: Product[];
@@ -339,7 +340,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
     if (isAuthenticated) {
       loadAllDatabaseData();
     }
-  }, [isAuthenticated, adminSection]);
+  }, [isAuthenticated]);
 
   const handleUpdateBookingStatus = async (idOrRef: string, newStatus: JewelleryBooking['status']) => {
     await updateSupabaseJewelleryBookingStatus(idOrRef, newStatus);
@@ -535,6 +536,12 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
       await onRefreshJewellery();
     }
     setIsAddModalOpen(false);
+    await Swal.fire({
+      icon: 'success',
+      title: editingProduct ? 'Product Updated' : 'Product Saved',
+      text: `"${formData.name}" has been saved successfully.`,
+      confirmButtonColor: 'var(--sc-emerald)',
+    });
   };
 
   const handleDeleteProductWithSupa = async (prodId: string) => {
@@ -1100,7 +1107,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                   {filteredProducts.map((prod) => (
                     <tr key={prod.id} className="hover:bg-[#262b28] transition-colors">
                       <td className="p-4 flex items-center gap-3">
-                        <img
+                        <ProductImage
                           src={prod.images[0]}
                           alt={prod.name}
                           className="w-12 h-12 rounded-lg object-cover border border-[var(--sc-border-dark)]"
@@ -1296,7 +1303,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                   {filteredJewelleryRentals.map((rental) => (
                     <tr key={rental.id} className="hover:bg-[#262b28] transition-colors">
                       <td className="p-4 flex items-center gap-3">
-                        <img
+                        <ProductImage
                           src={rental.image}
                           alt={rental.productName}
                           className="w-12 h-12 rounded-lg object-cover border border-[var(--sc-border-dark)]"
@@ -2001,7 +2008,6 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Royal Kundan Bridal Choker Set"
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                   className="w-full p-3 bg-[var(--sc-surface-alt)] border border-[var(--sc-border-dark)] rounded-lg text-white"
@@ -2049,7 +2055,6 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                     <div className="flex gap-2">
                       <input
                         type="url"
-                        placeholder="https://example.com/jewellery.jpg"
                         value={imageUrlInput}
                         onChange={(e) => setImageUrlInput(e.target.value)}
                         className="flex-1 p-2.5 bg-[var(--sc-surface-alt-card)] border border-[var(--sc-border-dark)] rounded-lg text-white placeholder-[#8A7F72]"
@@ -2077,7 +2082,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                           key={idx}
                           className="relative group w-20 h-20 rounded-lg overflow-hidden border border-[var(--sc-border-dark)] bg-[var(--sc-surface-alt-card)]"
                         >
-                          <img
+                          <ProductImage
                             src={img}
                             alt={`Jewellery image ${idx + 1}`}
                             className="w-full h-full object-cover"
@@ -2138,7 +2143,6 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                   <input
                     type="text"
                     required
-                    placeholder="e.g. ₹25,000"
                     value={formData.price}
                     onChange={(e) => setFormData({ ...formData, price: e.target.value })}
                     className="w-full p-3 bg-[var(--sc-surface-alt)] border border-[var(--sc-border-dark)] rounded-lg text-white"
@@ -2149,7 +2153,6 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                   <label className="font-bold text-[#8A7F72] uppercase">Rental Rate (per day)</label>
                   <input
                     type="text"
-                    placeholder="e.g. ₹2,000/day"
                     value={formData.rentalPriceDay}
                     onChange={(e) =>
                       setFormData({ ...formData, rentalPriceDay: e.target.value })
@@ -2180,7 +2183,6 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                   <label className="font-bold text-[#8A7F72] uppercase">Material Details</label>
                   <input
                     type="text"
-                    placeholder="e.g. 22k Gold Plated, Kundan, Pearls"
                     value={formData.material}
                     onChange={(e) => setFormData({ ...formData, material: e.target.value })}
                     className="w-full p-3 bg-[var(--sc-surface-alt)] border border-[var(--sc-border-dark)] rounded-lg text-white"
@@ -2192,7 +2194,6 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                 <label className="font-bold text-[#8A7F72] uppercase">Description</label>
                 <textarea
                   rows={2}
-                  placeholder="Details regarding crafting, design style, and grandeur..."
                   value={formData.description}
                   onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                   className="w-full p-3 bg-[var(--sc-surface-alt)] border border-[var(--sc-border-dark)] rounded-lg text-white"

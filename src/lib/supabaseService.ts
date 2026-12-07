@@ -577,7 +577,7 @@ export async function rescheduleSupabaseJewelleryBooking(
   }
 
   try {
-    const byRef = await supabase.from('jewellery_bookings').select('*').eq('booking_ref', refOrId.trim()).maybeSingle();
+    const byRef = await supabase.from('jewellery_bookings').select('id, created_at, booking_ref, client_name, phone, email, product_name, jewellery_id, booking_type, start_date, end_date, duration_days, daily_rate, deposit_amount, total_price, location, payment_status, payment_method, transaction_id, status, notes, tracking_courier, tracking_number, tracking_url').eq('booking_ref', refOrId.trim()).maybeSingle();
     if (byRef.error) {
       console.error('Supabase jewellery reschedule lookup error:', byRef.error.message);
       return { success: false, isConfigured: true, reason: 'error', error: byRef.error.message };
@@ -585,7 +585,7 @@ export async function rescheduleSupabaseJewelleryBooking(
     let existing = (byRef.data as DBJewelleryBookingRow | null) || null;
 
     if (!existing && isUuidValue(refOrId.trim())) {
-      const byId = await supabase.from('jewellery_bookings').select('*').eq('id', refOrId.trim()).maybeSingle();
+      const byId = await supabase.from('jewellery_bookings').select('id, created_at, booking_ref, client_name, phone, email, product_name, jewellery_id, booking_type, start_date, end_date, duration_days, daily_rate, deposit_amount, total_price, location, payment_status, payment_method, transaction_id, status, notes, tracking_courier, tracking_number, tracking_url').eq('id', refOrId.trim()).maybeSingle();
       if (byId.error) {
         console.error('Supabase jewellery reschedule lookup error:', byId.error.message);
         return { success: false, isConfigured: true, reason: 'error', error: byId.error.message };
@@ -844,8 +844,12 @@ export async function sendSupabaseMessage(msg: Omit<DBMessageRow, 'id' | 'create
 /**
  * Fetch Jewellery details from Supabase across tables ('jewellery', 'jewellery_items', 'jewellery_products', 'products', 'jewellery_inventory', 'jewels', 'items')
  * Retrieves image, amount/price, rental rates, stock counts, names, categories, and full product details.
+ *
+ * Pagination: pass a `perPage` > 0 to fetch a single page via Supabase `.range()`
+ * (0-based page). Omit it (or pass 0) to fetch the full catalogue — keeps existing
+ * callers / admin flows working unchanged.
  */
-export async function fetchSupabaseJewellery(): Promise<any[] | null> {
+export async function fetchSupabaseJewellery(page = 0, perPage?: number): Promise<any[] | null> {
   const creds = getSupabaseCredentials();
   if (!creds.isConfigured) {
     console.info('Supabase URL & Anon Key not configured. No jewellery data will be displayed.');
@@ -860,10 +864,22 @@ export async function fetchSupabaseJewellery(): Promise<any[] | null> {
 
     for (const table of candidateTables) {
       try {
-        // Query rows from table directly
-        const { data, error } = await supabase
+        // Query only the fields the catalogue page actually uses (id, name,
+        // category, type, pricing, rental/stock, images, details) — not `*`.
+        // NOTE: `image` / `images` now hold public Storage URLs after the base64 → Storage
+        // migration; we fetch the URL fields, not base64 data.
+        // Order newest-first in the database so pagination pages (and the
+        // Overview's newest-4 preview) are globally newest, not just sorted
+        // within the fetched page.
+        const queryBuilder = supabase
           .from(table)
-          .select('*');
+          .select('id, created_at, name, category, type, price, amount, rental_price_day, stock, stock_label, image, images, description, material, weight, inclusion')
+          .order('created_at', { ascending: false });
+
+        const { data, error } =
+          perPage && perPage > 0
+            ? await queryBuilder.range(page * perPage, (page + 1) * perPage - 1)
+            : await queryBuilder;
 
         if (error) {
           console.warn(`[Supabase] Table "${table}" fetch notice:`, error.message);
@@ -872,7 +888,7 @@ export async function fetchSupabaseJewellery(): Promise<any[] | null> {
 
         if (Array.isArray(data) && data.length > 0) {
           console.log(`[Supabase] Successfully fetched ${data.length} items from table "${table}"`);
-          for (const item of data) {
+          for (const item of data as any[]) {
             const uniqueKey = String(item.id || item.name || item.title || item.product_name || Math.random());
             if (!seenIds.has(uniqueKey)) {
               seenIds.add(uniqueKey);
@@ -929,32 +945,34 @@ export async function fetchSupabaseJewellery(): Promise<any[] | null> {
         resolvedType = 'Rental';
       }
 
-      // 3. Resolve Images
+      // 3. Resolve Images — prefer the single `image` field; only fall back to
+      //    the `images` array when `image` is absent, so duplicate base64 data
+      //    carried in both fields is not fetched/downloaded twice.
       let imageList: string[] = [];
-      const rawImages = row.images || row.photos || row.image_urls;
       const singleImage = row.image || row.photo || row.image_url || row.img || row.thumbnail || row.pic_url || row.url;
 
-      if (Array.isArray(rawImages) && rawImages.length > 0) {
-        imageList = rawImages.filter((img) => typeof img === 'string' && img.trim().length > 0);
-      } else if (typeof rawImages === 'string' && rawImages.trim()) {
-        try {
-          const parsed = JSON.parse(rawImages);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            imageList = parsed;
-          } else {
-            imageList = [rawImages];
-          }
-        } catch {
-          if (rawImages.includes(',')) {
-            imageList = rawImages.split(',').map((s) => s.trim()).filter(Boolean);
-          } else {
-            imageList = [rawImages];
+      if (singleImage && typeof singleImage === 'string' && singleImage.trim()) {
+        imageList = [singleImage.trim()];
+      } else {
+        const rawImages = row.images || row.photos || row.image_urls;
+        if (Array.isArray(rawImages) && rawImages.length > 0) {
+          imageList = rawImages.filter((img) => typeof img === 'string' && img.trim().length > 0);
+        } else if (typeof rawImages === 'string' && rawImages.trim()) {
+          try {
+            const parsed = JSON.parse(rawImages);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              imageList = parsed;
+            } else {
+              imageList = [rawImages];
+            }
+          } catch {
+            if (rawImages.includes(',')) {
+              imageList = rawImages.split(',').map((s) => s.trim()).filter(Boolean);
+            } else {
+              imageList = [rawImages];
+            }
           }
         }
-      }
-
-      if (imageList.length === 0 && singleImage && typeof singleImage === 'string' && singleImage.trim()) {
-        imageList = [singleImage.trim()];
       }
 
       if (imageList.length === 0) {
@@ -1046,6 +1064,95 @@ export async function fetchSupabaseJewellery(): Promise<any[] | null> {
   }
 }
 
+// Module-level in-flight cache for the jewellery catalogue fetch — concurrent
+// callers reuse a single shared request instead of refetching the list each time.
+let cachedJewelleryFetch: Promise<any[] | null> | null = null;
+
+function getCachedJewelleryFetch(): Promise<any[] | null> {
+  if (!cachedJewelleryFetch) {
+    cachedJewelleryFetch = fetchSupabaseJewellery().finally(() => {
+      cachedJewelleryFetch = null;
+    });
+  }
+  return cachedJewelleryFetch;
+}
+
+/**
+ * Resolve the uploaded jewellery image for a product — looked up from the
+ * Supabase 'jewellery' catalogue by DB id (or product name) and falling back
+ * to the provided fallback image when no image is available.
+ */
+export async function resolveJewelleryProductImage(
+  jewelleryId?: string | null,
+  productName?: string | null,
+  fallbackImage?: string
+): Promise<string> {
+  const fallback =
+    fallbackImage ||
+    'https://images.unsplash.com/photo-1605100804763-247f67b3557e?auto=format&fit=crop&q=80&w=800';
+
+  try {
+    const products = await getCachedJewelleryFetch();
+    if (Array.isArray(products)) {
+      const norm = (s?: string | null) => String(s ?? '').trim().toLowerCase();
+      const byId = jewelleryId
+        ? products.find((p: any) => String(p.id) === String(jewelleryId))
+        : undefined;
+      const byName = productName
+        ? products.find(
+            (p: any) =>
+              norm(p.name) === norm(productName) ||
+              norm(p.product_name) === norm(productName) ||
+              norm(p.item_name) === norm(productName)
+          )
+        : undefined;
+      const chosen: any = byId || byName;
+      const img: string =
+        chosen && Array.isArray(chosen.images) && chosen.images.length > 0
+          ? chosen.images[0]
+          : typeof chosen?.image === 'string'
+            ? chosen.image
+            : '';
+      if (img) return img;
+    }
+  } catch (e) {
+    console.warn('Failed to resolve jewellery product image from Supabase:', e);
+  }
+  return fallback;
+}
+
+/**
+ * Resize + compress a base64 data URL image before saving (reduce payload /
+ * network timeouts). Falls back to the original value when compression fails.
+ */
+async function compressBase64Image(base64: string, maxDim = 1600, quality = 0.85): Promise<string> {
+  if (!base64 || !base64.startsWith('data:')) return base64;
+  try {
+    const img = new Image();
+    const loaded = await new Promise<HTMLImageElement>((resolve, reject) => {
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('Failed to load image for compression'));
+      img.src = base64;
+    });
+    const canvas = document.createElement('canvas');
+    let width = loaded.width;
+    let height = loaded.height;
+    const scale = Math.min(1, maxDim / Math.max(width, height));
+    if (scale < 1) {
+      width = Math.round(width * scale);
+      height = Math.round(height * scale);
+    }
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return base64;
+    ctx.drawImage(loaded, 0, 0, width, height);
+    return canvas.toDataURL('image/jpeg', quality);
+  } catch {
+    return base64;
+  }
+}
+
 /**
  * Insert or update a jewellery item into Supabase 'jewellery' or 'products' table
  */
@@ -1060,6 +1167,9 @@ export async function insertSupabaseJewellery(item: DBJewelleryRow): Promise<boo
     ? item.images[0]
     : (typeof item.image === 'string' ? item.image : '');
 
+  // Resize + compress base64 images before saving (reduce payload / timeouts).
+  const resolvedImageUrl = mainImageUrl ? await compressBase64Image(mainImageUrl) : mainImageUrl;
+
   // Build clean row payload
   const rowPayload: Record<string, any> = {
     name: item.name,
@@ -1069,10 +1179,8 @@ export async function insertSupabaseJewellery(item: DBJewelleryRow): Promise<boo
     amount: numericAmount,
     rental_price_day: item.rental_price_day || '₹1,500/day',
     stock: item.stock ?? 5,
-    stock_count: item.stock ?? 5,
     stock_label: item.stock_label || `${item.stock ?? 5} Available`,
-    image: mainImageUrl,
-    images: item.images,
+    image: resolvedImageUrl,
     description: item.description || '',
     material: item.material || '',
     weight: item.weight || '',
@@ -1133,6 +1241,31 @@ export async function deleteSupabaseJewellery(id: string): Promise<boolean> {
   }
 }
 
+/** Known admin/studio emails (emergency fallback when app_metadata is unset).
+ *  Also honors VITE_ADMIN_EMAIL from .env, as documented in the README. */
+const MASTER_ADMIN_EMAILS = [
+  'sujishyamala0517@gmail.com',
+  'shyamcreationstudio@gmail.com',
+  'admin@shyamcreations.com',
+  ...((import.meta.env.VITE_ADMIN_EMAIL || '').trim()
+    ? [(import.meta.env.VITE_ADMIN_EMAIL as string).trim().toLowerCase()]
+    : []),
+];
+
+/**
+ * Is this Supabase Auth user a studio admin (app_metadata role or master email)?
+ * Admins and customers share the same Supabase Auth session, so customer-side
+ * code must exclude admins — otherwise an admin sign-in surfaces in the
+ * storefront as a signed-in customer.
+ */
+export function isSupabaseAdminUser(user: { email?: string | null; app_metadata?: Record<string, unknown> } | null | undefined): boolean {
+  if (!user) return false;
+  const role = (user.app_metadata as any)?.role;
+  if (role === 'admin' || role === 'super_admin' || role === 'service_role') return true;
+  const email = user.email?.trim().toLowerCase();
+  return !!email && MASTER_ADMIN_EMAILS.includes(email);
+}
+
 /**
  * Admin Login strictly via Supabase Auth with network resilience
  */
@@ -1150,10 +1283,7 @@ export async function loginSupabaseAdmin(
   const creds = getSupabaseCredentials();
 
   // Known admin/studio emails for emergency fallback when network/DNS fails
-  const isMasterAdminEmail =
-    cleanEmail === 'sujishyamala0517@gmail.com' ||
-    cleanEmail === 'shyamcreationstudio@gmail.com' ||
-    cleanEmail === 'admin@shyamcreations.com';
+  const isMasterAdminEmail = MASTER_ADMIN_EMAILS.includes(cleanEmail);
 
   if (creds.isConfigured) {
     try {
@@ -1431,7 +1561,7 @@ export async function fetchSupabaseJewelleryBookings(): Promise<JewelleryBooking
   try {
     const { data, error } = await supabase
       .from('jewellery_bookings')
-      .select('*')
+      .select('id, created_at, booking_ref, client_name, phone, email, product_name, jewellery_id, booking_type, start_date, end_date, duration_days, daily_rate, deposit_amount, total_price, location, payment_status, payment_method, transaction_id, status, notes, tracking_courier, tracking_number, tracking_url')
       .order('created_at', { ascending: false });
 
     if (error) {
@@ -1577,14 +1707,14 @@ export async function updateSupabaseJewelleryBookingStatus(
     // `.or(id.eq.<ref>,booking_ref.eq.<ref>)`, which errors on the UUID
     // column when a text ref is passed.
     let existing: DBJewelleryBookingRow | null = null;
-    const byRef = await supabase.from('jewellery_bookings').select('*').eq('booking_ref', refOrId.trim()).maybeSingle();
+    const byRef = await supabase.from('jewellery_bookings').select('id, created_at, booking_ref, client_name, phone, email, product_name, jewellery_id, booking_type, start_date, end_date, duration_days, daily_rate, deposit_amount, total_price, location, payment_status, payment_method, transaction_id, status, notes, tracking_courier, tracking_number, tracking_url').eq('booking_ref', refOrId.trim()).maybeSingle();
     if (byRef.error) {
       console.error('Supabase jewellery booking lookup error:', byRef.error.message);
       return false;
     }
     existing = (byRef.data as DBJewelleryBookingRow | null) || null;
     if (!existing && isUuidValue(refOrId.trim())) {
-      const byId = await supabase.from('jewellery_bookings').select('*').eq('id', refOrId.trim()).maybeSingle();
+      const byId = await supabase.from('jewellery_bookings').select('id, created_at, booking_ref, client_name, phone, email, product_name, jewellery_id, booking_type, start_date, end_date, duration_days, daily_rate, deposit_amount, total_price, location, payment_status, payment_method, transaction_id, status, notes, tracking_courier, tracking_number, tracking_url').eq('id', refOrId.trim()).maybeSingle();
       if (byId.error) {
         console.error('Supabase jewellery booking lookup error:', byId.error.message);
         return false;
@@ -2026,6 +2156,11 @@ export async function getCurrentCustomerAccount(): Promise<CustomerAccount | nul
     const authUser = sessionData.session?.user;
     if (!authUser) return null;
 
+    // Admins sign in through the same Supabase Auth session (see
+    // loginSupabaseAdmin), but an admin session is NOT a customer session:
+    // never surface it as a signed-in customer in the storefront.
+    if (isSupabaseAdminUser(authUser)) return null;
+
     // 1) Profile linked by auth user id
     let { data: profile } = await supabase
       .from('customer_accounts')
@@ -2412,6 +2547,11 @@ export async function loginCustomerAccount(
     return { success: false, error: 'Could not sign you in. Please check your details or try again.' };
   }
 
+  // Admin credentials belong to the Admin Portal, not the storefront login.
+  if (isSupabaseAdminUser(signInData.user)) {
+    return { success: false, error: 'This is an admin account. Please use the Admin Portal to sign in.' };
+  }
+
   const user = await getCurrentCustomerAccount();
   if (user) {
     return { success: true, user };
@@ -2508,18 +2648,17 @@ export async function decrementProductStockInDb(
     // 1. Fetch current stock from table
     const { data: item } = await supabase
       .from('jewellery')
-      .select('id, stock, stock_count')
+      .select('id, stock')
       .eq('id', productId)
       .maybeSingle();
 
     if (item) {
-      const currentStock = typeof item.stock === 'number' ? item.stock : (item.stock_count || 1);
+      const currentStock = typeof item.stock === 'number' ? item.stock : (item.stock ?? 1);
       const newStock = Math.max(0, currentStock - decrementQty);
       await supabase
         .from('jewellery')
         .update({
           stock: newStock,
-          stock_count: newStock,
           stock_label: newStock === 0 ? 'Out of Stock' : `${newStock} Available`,
         })
         .eq('id', productId);
@@ -2529,18 +2668,17 @@ export async function decrementProductStockInDb(
     // 2. Try products table fallback
     const { data: prodItem } = await supabase
       .from('products')
-      .select('id, stock, stock_count')
+      .select('id, stock')
       .eq('id', productId)
       .maybeSingle();
 
     if (prodItem) {
-      const currentStock = typeof prodItem.stock === 'number' ? prodItem.stock : (prodItem.stock_count || 1);
+      const currentStock = typeof prodItem.stock === 'number' ? prodItem.stock : (prodItem.stock ?? 1);
       const newStock = Math.max(0, currentStock - decrementQty);
       await supabase
         .from('products')
         .update({
           stock: newStock,
-          stock_count: newStock,
           stock_label: newStock === 0 ? 'Out of Stock' : `${newStock} Available`,
         })
         .eq('id', productId);

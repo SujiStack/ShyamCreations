@@ -18,11 +18,19 @@ import {
   SECURITY_DEPOSIT_RATE,
 } from '../lib/rentalCalc';
 import DateInputDDMMYY from '../components/DateInputDDMMYY';
+import { ProductImage } from '../components/ProductImage';
+import { JewelleryLoadMore } from '../components/JewelleryLoadMore';
+import { JewelleryCardSkeleton } from '../components/JewelleryCardSkeleton';
 import { formatDateDDMMYY } from '../lib/dateFormat';
 
 interface JewelleryProductViewProps {
   product: Product;
   products?: Product[];
+  hasMoreJewellery?: boolean;
+  isLoadingJewellery?: boolean;
+  isLoadingMoreJewellery?: boolean;
+  jewelleryPageError?: string | null;
+  onLoadMoreJewellery?: () => void;
   onSelectProduct?: (product: Product) => void;
   onNavigate: (view: ViewMode) => void;
   onAddOrder?: (order: HennaBooking) => Promise<{ success: boolean; isConfigured: boolean; error?: string }>;
@@ -41,6 +49,11 @@ interface JewelleryProductViewProps {
 export const JewelleryProductView: React.FC<JewelleryProductViewProps> = ({
   product,
   products = [],
+  hasMoreJewellery = false,
+  isLoadingJewellery = false,
+  isLoadingMoreJewellery = false,
+  jewelleryPageError = null,
+  onLoadMoreJewellery,
   onSelectProduct,
   onNavigate,
   onAddOrder,
@@ -58,6 +71,7 @@ export const JewelleryProductView: React.FC<JewelleryProductViewProps> = ({
   const [activeTab, setActiveTab] = useState<'all' | 'bridal' | 'minimal' | 'hair' | 'buy' | 'rent'>('all');
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [detailImageIndex, setDetailImageIndex] = useState<number>(0);
   const [checkoutProduct, setCheckoutProduct] = useState<Product | null>(null);
   const [customerName, setCustomerName] = useState<string>('');
   const [customerPhone, setCustomerPhone] = useState<string>('');
@@ -114,6 +128,7 @@ export const JewelleryProductView: React.FC<JewelleryProductViewProps> = ({
   useEffect(() => {
     if (product && product.id) {
       setSelectedDetailProduct(product);
+      setDetailImageIndex(0);
     }
   }, [product?.id]);
 
@@ -434,10 +449,17 @@ export const JewelleryProductView: React.FC<JewelleryProductViewProps> = ({
 
   const [selectedDetailProduct, setSelectedDetailProduct] = useState<Product | null>(null);
 
+  const detailImages = selectedDetailProduct?.images?.length ? selectedDetailProduct.images : [];
+  const detailImageSrc = detailImages[detailImageIndex] || detailImages[0];
+  const goToDetailImage = (index: number) => {
+    if (detailImages.length === 0) return;
+    setDetailImageIndex(Math.min(Math.max(index, 0), detailImages.length - 1));
+  };
+
   return (
-    <div className="pt-20 pb-16 px-4 md:px-12 max-w-7xl mx-auto space-y-8 min-h-screen">
+    <div className="pt-40 lg:pt-20 pb-16 px-4 md:px-12 max-w-7xl mx-auto space-y-8 min-h-screen">
       {toastMessage && (
-        <div className="fixed top-16 right-4 z-50 bg-[#171310] text-[#f3ebd9] border border-[var(--sc-emerald)] px-5 py-3 rounded-xl shadow-2xl flex items-center gap-3 animate-in fade-in slide-in-from-top-4 duration-300">
+        <div className="fixed top-28 lg:top-16 right-4 z-50 bg-[#171310] text-[#f3ebd9] border border-[var(--sc-emerald)] px-5 py-3 rounded-xl shadow-2xl flex items-center gap-3 animate-in fade-in slide-in-from-top-4 duration-300">
           <span className="material-symbols-outlined text-[var(--sc-emerald)] text-lg">verified</span>
           <span className="text-xs font-bold">{toastMessage}</span>
         </div>
@@ -479,7 +501,11 @@ export const JewelleryProductView: React.FC<JewelleryProductViewProps> = ({
         ))}
       </div>
 
-      {filteredProducts.length === 0 ? (
+      {isLoadingJewellery ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6" aria-busy="true">
+          {Array.from({ length: 8 }).map((_, i) => <JewelleryCardSkeleton key={i} />)}
+        </div>
+      ) : filteredProducts.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-center">
           <span className="material-symbols-outlined text-6xl text-[var(--sc-text-dimmer)] mb-4">inventory_2</span>
           <h3 className="font-serif text-2xl font-bold text-[var(--sc-text)] mb-2">No Jewellery Items Available</h3>
@@ -508,7 +534,7 @@ export const JewelleryProductView: React.FC<JewelleryProductViewProps> = ({
               <div key={prod.id} onClick={() => setSelectedDetailProduct(prod)}
                 className="bg-[var(--sc-bg-soft)] rounded-3xl overflow-hidden transition-all cursor-pointer group hover:shadow-lg relative border border-[var(--sc-border)]/30">
                 <div className="relative aspect-[4/5] bg-[var(--sc-surface)] overflow-hidden flex items-center justify-center">
-                  <img src={prod.images[0]} alt={prod.name}
+                  <ProductImage src={prod.images[0]} alt={prod.name}
                     className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500" />
                   <button onClick={(e) => handleWishlistClick(e, prod)}
                     className="absolute top-3 right-3 p-2 rounded-full shadow-xs z-10 cursor-pointer transition-colors ${isWishlisted ? 'bg-rose-50 text-rose-600' : 'bg-white/80 hover:bg-white text-stone-400 hover:text-rose-500'}">
@@ -573,6 +599,16 @@ export const JewelleryProductView: React.FC<JewelleryProductViewProps> = ({
         </div>
       )}
 
+      {/* Pagination — fetch & show the next page of catalogue photos */}
+      {filteredProducts.length > 0 && (
+        <JewelleryLoadMore
+          hasMore={hasMoreJewellery}
+          isLoading={isLoadingMoreJewellery}
+          error={jewelleryPageError}
+          onLoadMore={onLoadMoreJewellery}
+        />
+      )}
+
       {/* Detail Modal */}
       {selectedDetailProduct && (() => {
         const maxStock = selectedDetailProduct.stock ?? 1;
@@ -590,8 +626,23 @@ export const JewelleryProductView: React.FC<JewelleryProductViewProps> = ({
                   <span className="material-symbols-outlined text-lg">close</span>
                 </button>
               </div>
-              <div className="aspect-square bg-[var(--sc-bg-soft)] rounded-2xl p-4 border border-[var(--sc-border)] flex items-center justify-center">
-                <img src={selectedDetailProduct.images[0]} alt={selectedDetailProduct.name} className="max-h-full object-contain" />
+              <div className="relative aspect-square bg-[var(--sc-bg-soft)] rounded-2xl p-4 border border-[var(--sc-border)] flex items-center justify-center overflow-hidden">
+                <ProductImage src={detailImageSrc} alt={selectedDetailProduct.name} className="max-h-full object-contain" />
+                {detailImages.length > 1 && (
+                  <>
+                    <button type="button" onClick={() => goToDetailImage(detailImageIndex - 1)} aria-label="Previous photo"
+                      className="absolute left-2 top-1/2 -translate-y-1/2 p-2 rounded-full bg-black/50 text-white hover:bg-black/70 transition-all cursor-pointer">
+                      <span className="material-symbols-outlined text-lg">chevron_left</span>
+                    </button>
+                    <button type="button" onClick={() => goToDetailImage(detailImageIndex + 1)} aria-label="Next photo"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-full bg-black/50 text-white hover:bg-black/70 transition-all cursor-pointer">
+                      <span className="material-symbols-outlined text-lg">chevron_right</span>
+                    </button>
+                    <span className="absolute bottom-2 right-3 px-2 py-0.5 bg-black/60 text-white text-[10px] font-bold rounded-full">
+                      {detailImageIndex + 1} / {detailImages.length}
+                    </span>
+                  </>
+                )}
               </div>
               {selectedDetailProduct.type === 'Rental' ? (
                 <div className="space-y-1">
@@ -658,7 +709,7 @@ export const JewelleryProductView: React.FC<JewelleryProductViewProps> = ({
                 </button>
               </div>
               <div className="bg-[var(--sc-surface)] p-4 rounded-2xl border border-[var(--sc-border)]/40 flex flex-col sm:flex-row gap-4 items-center">
-                <img src={checkoutProduct.images[0]} alt={checkoutProduct.name} className="w-24 h-24 object-cover rounded-xl border border-[var(--sc-border)]/30 shrink-0" />
+                <ProductImage src={checkoutProduct.images[0]} alt={checkoutProduct.name} className="w-24 h-24 object-cover rounded-xl border border-[var(--sc-border)]/30 shrink-0" />
                 <div className="flex-1 space-y-1.5 text-center sm:text-left">
                   <h3 className="font-serif font-bold text-[var(--sc-text)]">{checkoutProduct.name}</h3>
                   <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-4 gap-y-1 text-xs text-[var(--sc-text-dim)]">
@@ -804,7 +855,7 @@ export const JewelleryProductView: React.FC<JewelleryProductViewProps> = ({
             </div>
             <div className="bg-[var(--sc-surface)] p-4 rounded-2xl border border-[var(--sc-border)]/40 text-left space-y-3 text-xs">
               <div className="flex items-center gap-3 border-b border-[var(--sc-border)] pb-3">
-                <img src={confirmedOrderCard.image} alt={confirmedOrderCard.productName} className="w-14 h-14 object-cover rounded-lg border border-[var(--sc-border)]/30" />
+                <ProductImage src={confirmedOrderCard.image} alt={confirmedOrderCard.productName} className="w-14 h-14 object-cover rounded-lg border border-[var(--sc-border)]/30" />
                 <div><h4 className="font-serif font-bold text-[var(--sc-text)]">{confirmedOrderCard.productName}</h4></div>
               </div>
               <div className="space-y-1.5 text-[var(--sc-text-dim)]">

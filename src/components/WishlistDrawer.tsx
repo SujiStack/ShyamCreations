@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Product } from '../types';
+import { ProductImage } from './ProductImage';
 
 interface WishlistDrawerProps {
   isOpen: boolean;
@@ -199,7 +200,7 @@ export const WishlistDrawer: React.FC<WishlistDrawerProps> = ({
                     }}
                     className="w-22 h-22 rounded-xl bg-[var(--sc-accent-warm)] border border-[var(--sc-border)] overflow-hidden shrink-0 cursor-pointer relative"
                   >
-                    <img
+                    <ProductImage
                       src={product.images[0]}
                       alt={product.name}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"

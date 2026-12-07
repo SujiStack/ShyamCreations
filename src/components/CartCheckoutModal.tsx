@@ -18,6 +18,7 @@ import {
 } from '../lib/rentalCalc';
 import DateInputDDMMYY from './DateInputDDMMYY';
 import { formatDateDDMMYY } from '../lib/dateFormat';
+import { ProductImage } from './ProductImage';
 
 interface CartCheckoutModalProps {
   isOpen: boolean;
@@ -629,7 +630,7 @@ export const CartCheckoutModal: React.FC<CartCheckoutModalProps> = ({
               {cartItems.map((item) => (
                 <div key={item.productId} className="flex items-center justify-between pt-2 first:pt-0 text-xs">
                   <div className="flex items-center gap-3">
-                    <img
+                    <ProductImage
                       src={item.product.images[0]}
                       alt={item.product.name}
                       className="w-10 h-10 object-cover rounded-lg border border-[var(--sc-border)]/30"

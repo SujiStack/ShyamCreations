@@ -2,11 +2,14 @@ import React from 'react';
 import { ViewMode, Product } from '../types';
 import { STUDIO_INFO, SERVICE_PACKAGES } from '../data/mockData';
 import { ServiceCategoryKey } from './HennaBookingView';
+import { ProductImage } from '../components/ProductImage';
+import { JewelleryCardSkeleton } from '../components/JewelleryCardSkeleton';
 
 interface HomeViewProps {
   onNavigate: (view: ViewMode, category?: ServiceCategoryKey) => void;
   onSelectProduct?: (product: Product) => void;
   products?: Product[];
+  isLoadingJewellery?: boolean;
   isAuthenticated?: boolean;
   onAddToCart?: (product: Product) => void;
   onToggleWishlist?: (product: Product) => void;
@@ -17,6 +20,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onNavigate,
   onSelectProduct,
   products = [],
+  isLoadingJewellery = false,
   isAuthenticated = false,
   onAddToCart,
   onToggleWishlist,
@@ -30,8 +34,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
     }
   };
 
+  // Overview preview: only the newest 4 jewellery pieces. `products` arrives
+  // newest-first (Supabase pagination ordered by created_at desc), and the
+  // full catalogue — with its own pagination — lives on the Jewellery page.
+  const newestProducts = products.slice(0, 4);
+
   return (
-    <div className="pt-16">
+    <div className="pt-40 lg:pt-20">
       {/* HERO */}
       <section className="relative bg-black text-[#ded8ce] overflow-hidden">
         <div className="absolute -top-40 -left-32 w-[520px] h-[520px] rounded-full bg-[var(--sc-emerald)]/[0.14] blur-3xl pointer-events-none" />
@@ -192,8 +201,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       </section>
 
-      {/* Jewellery Catalogue */}
-      {products.length > 0 && (
+      {/* Jewellery Catalogue — skeleton cards until the data arrives */}
+      {(isLoadingJewellery || products.length > 0) && (
         <section className="py-14 px-6 md:px-16 max-w-7xl mx-auto border-b border-[var(--sc-border)]/60">
           <div className="flex flex-col md:flex-row justify-between items-start md:items-end mb-8 gap-4">
             <div>
@@ -206,15 +215,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {products.map((prod) => {
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6" aria-busy={isLoadingJewellery || undefined}>
+            {isLoadingJewellery ? (
+              Array.from({ length: 4 }).map((_, i) => <JewelleryCardSkeleton key={i} variant="home" />)
+            ) : newestProducts.map((prod) => {
               const isWishlisted = wishlistIds.includes(prod.id);
               const inStock = (prod.stock ?? 1) > 0;
               return (
                 <div key={prod.id} onClick={() => { if (onSelectProduct) onSelectProduct(prod); else onNavigate('product'); }}
                   className="bg-[var(--sc-surface)] rounded-2xl overflow-hidden border border-[var(--sc-border)] lux-card-shadow group cursor-pointer hover:border-[var(--sc-emerald)] hover-lift transition-all flex flex-col">
                   <div className="relative h-64 sm:h-72 overflow-hidden bg-[var(--sc-accent-warm)]">
-                    <img src={prod.images[0]} alt={prod.name}
+                    <ProductImage src={prod.images[0]} alt={prod.name}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
                     <span className="absolute top-3 left-3 px-2.5 py-1 bg-[var(--sc-surface-alt)]/90 text-[#fcf9f5] text-[9px] uppercase font-bold tracking-widest rounded-full shadow-sm backdrop-blur-xs">{prod.category}</span>
                     <span className="absolute top-3 right-3 px-2.5 py-1 bg-[var(--sc-emerald)] text-white text-[9px] font-bold rounded-full shadow-sm">{prod.type}</span>
@@ -238,6 +249,21 @@ export const HomeView: React.FC<HomeViewProps> = ({
               );
             })}
           </div>
+
+          {/* Load-more arrow — navigates to the Jewellery page, where the
+              full catalogue (with its own pagination) can be browsed */}
+          {!isLoadingJewellery && products.length > newestProducts.length && (
+            <div className="flex flex-col items-center gap-3 mt-10">
+              <button
+                onClick={() => onNavigate('product')}
+                className="btn-emerald px-8 py-3.5 text-white font-bold rounded-xl flex items-center gap-2 text-[10px] tracking-[0.14em] uppercase cursor-pointer"
+              >
+                <span>View All Jewellery</span>
+                <span className="material-symbols-outlined text-base">arrow_forward</span>
+              </button>
+              <span className="text-[10px] uppercase tracking-[0.2em] text-[var(--sc-text-dim)]">See the full collection</span>
+            </div>
+          )}
         </section>
       )}
     </div>

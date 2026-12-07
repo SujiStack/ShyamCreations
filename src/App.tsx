@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   ViewMode,
   Product,
@@ -41,6 +41,12 @@ import {
   getCurrentCustomerAccount,
 } from './lib/supabaseService';
 import { supabase } from './lib/supabase';
+import {
+  JEWELLERY_PAGE_SIZE,
+  readCachedJewelleryPage,
+  writeCachedJewelleryPage,
+  clearCachedJewelleryPages,
+} from './lib/jewelleryPagination';
 
 export function App() {
   const [currentView, setCurrentView] = useState<ViewMode>('home');
@@ -54,6 +60,16 @@ export function App() {
     INITIAL_JEWELLERY_RENTALS
   );
   const [disabledSlots, setDisabledSlots] = useState<DisabledSlot[]>([]);
+
+  // Jewellery catalogue pagination — 8 photos per page, loaded via Supabase
+  // `.range()` and cached per page in localStorage.
+  const [jewelleryPage, setJewelleryPage] = useState<number>(0);
+  const [jewelleryHasMore, setJewelleryHasMore] = useState<boolean>(false);
+  const [isLoadingJewelleryPage, setIsLoadingJewelleryPage] = useState<boolean>(false);
+  // True once the first catalogue page has settled (cache hit or fetch) —
+  // drives the skeleton cards shown until jewellery data arrives.
+  const [hasLoadedJewellery, setHasLoadedJewellery] = useState<boolean>(false);
+  const [jewelleryPageError, setJewelleryPageError] = useState<string | null>(null);
 
   // Customer Authentication & Account State — session restored from
   // Supabase Auth on mount (no app data in localStorage)
@@ -72,6 +88,10 @@ export function App() {
   const [loginWelcomeToast, setLoginWelcomeToast] = useState<string | null>(null);
 
   const isAuthenticated = !!customerUser;
+
+  // Ensures the catalogue fetch fires only once per page load (StrictMode
+  // double-invokes effects in dev, so guard against duplicate requests).
+  const catalogueRequestedRef = useRef(false);
 
   // On navigation, also clear any active phone lookup search data
   const handleNavigate = (view: ViewMode, category?: ServiceCategoryKey) => {
@@ -140,10 +160,8 @@ export function App() {
           setHennaBookings(dbBookings);
         }
 
-        const dbJewellery = await fetchSupabaseJewellery();
-        if (dbJewellery && dbJewellery.length > 0) {
-          setProducts(dbJewellery);
-        }
+        // Jewellery catalogue pages are handled by the paginated loader below
+        // (it loads the first page — pagination continues via loadJewelleryPage).
 
         try {
           const dbSlots = await fetchSupabaseDisabledSlots();
@@ -161,12 +179,98 @@ export function App() {
     loadDb();
   }, []);
 
+  // Jewellery catalogue pagination — loads a single page (default: page 0, the
+  // first page of photos). Page 0 is served from the localStorage page cache
+  // when present, otherwise fetched from Supabase via `.range()`.
+  const loadJewelleryPage = useCallback(
+    async (page: number, append: boolean): Promise<Product[] | null> => {
+      if (page === 0) {
+        const cached = readCachedJewelleryPage(0);
+        if (cached && cached.length > 0) {
+          setProducts(cached);
+          setJewelleryPage(0);
+          setJewelleryHasMore(cached.length >= JEWELLERY_PAGE_SIZE);
+          setJewelleryPageError(null);
+          setHasLoadedJewellery(true);
+          return cached;
+        }
+      }
+
+      setIsLoadingJewelleryPage(true);
+      setJewelleryPageError(null);
+      try {
+        // The Supabase/PostgREST query can hit a transient statement timeout —
+        // retry once before giving up so a slow moment does not blank the grid.
+        let items: any[] | null = null;
+        let lastErr: unknown = null;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            items = await fetchSupabaseJewellery(page, JEWELLERY_PAGE_SIZE);
+            break;
+          } catch (err) {
+            lastErr = err;
+            items = null;
+            if (attempt === 0) {
+              await new Promise((resolve) => setTimeout(resolve, 2000));
+            }
+          }
+        }
+        if (!items) {
+          throw lastErr;
+        }
+        const safeItems: Product[] = Array.isArray(items) ? (items as Product[]) : [];
+        writeCachedJewelleryPage(page, safeItems);
+
+        if (append) {
+          setProducts((prev) => [...prev, ...safeItems]);
+        } else {
+          setProducts(safeItems);
+        }
+        setJewelleryPage(page);
+        setJewelleryHasMore(safeItems.length >= JEWELLERY_PAGE_SIZE);
+        return safeItems;
+      } catch (err) {
+        console.warn('Failed to load jewellery catalogue page:', err);
+        setJewelleryPageError('We could not load the jewellery photos. Please try again.');
+        return null;
+      } finally {
+        setIsLoadingJewelleryPage(false);
+        setHasLoadedJewellery(true);
+      }
+    },
+    []
+  );
+
+  // Initial catalogue load — always starts from the first page (localStorage
+  // cache for page 0 when available, else a fresh Supabase fetch).
+  useEffect(() => {
+    if (catalogueRequestedRef.current) return;
+    catalogueRequestedRef.current = true;
+    loadJewelleryPage(0, false);
+  }, [loadJewelleryPage]);
+
+  // "Next" — fetch the following page of photos and append it to the catalogue.
+  const handleLoadMoreJewellery = async () => {
+    if (isLoadingJewelleryPage) return;
+    // Error state → retry the current catalogue load instead of paging blindly.
+    if (jewelleryPageError && !jewelleryHasMore) {
+      await loadJewelleryPage(jewelleryPage, jewelleryPage > 0);
+      return;
+    }
+    if (!jewelleryHasMore) return;
+    const nextPage = jewelleryPage + 1;
+    await loadJewelleryPage(nextPage, true);
+  };
+
   const handleRefreshJewellery = async () => {
     if (isSupabaseConfigured()) {
-      const dbJewellery = await fetchSupabaseJewellery();
-      if (dbJewellery && dbJewellery.length > 0) {
-        setProducts(dbJewellery);
-      }
+      clearCachedJewelleryPages();
+      setProducts([]);
+      setHasLoadedJewellery(false); // show skeleton cards again while refetching
+      setJewelleryPage(0);
+      setJewelleryHasMore(false);
+      setJewelleryPageError(null);
+      await loadJewelleryPage(0, false);
       const dbBookings = await fetchSupabaseBookings();
       if (dbBookings) {
         setHennaBookings(dbBookings);
@@ -462,7 +566,7 @@ export function App() {
 
       <div className="flex-1 relative">
         {loginWelcomeToast && (
-          <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 animate-in fade-in slide-in-from-top-4 duration-300">
+          <div className="fixed top-28 lg:top-20 left-1/2 -translate-x-1/2 z-50 animate-in fade-in slide-in-from-top-4 duration-300">
             <div className="bg-[var(--sc-emerald-deep)] border border-[var(--sc-emerald-light)] text-[#f3ebd9] px-6 py-3 rounded-2xl shadow-2xl flex items-center gap-3 backdrop-blur-md">
               <span className="material-symbols-outlined text-[var(--sc-emerald-light)] text-xl animate-bounce">
                 verified_user
@@ -483,6 +587,7 @@ export function App() {
             onNavigate={handleNavigate}
             onSelectProduct={handleSelectProduct}
             products={products}
+            isLoadingJewellery={isLoadingJewelleryPage && !hasLoadedJewellery}
             isAuthenticated={isAuthenticated}
             customerUser={customerUser}
             onAddToCart={handleAddToCart}
@@ -495,6 +600,11 @@ export function App() {
           <JewelleryProductView
             product={selectedProduct}
             products={products}
+            hasMoreJewellery={jewelleryHasMore}
+            isLoadingJewellery={isLoadingJewelleryPage && !hasLoadedJewellery}
+            isLoadingMoreJewellery={isLoadingJewelleryPage}
+            jewelleryPageError={jewelleryPageError}
+            onLoadMoreJewellery={handleLoadMoreJewellery}
             onSelectProduct={handleSelectProduct}
             onNavigate={handleNavigate}
             onAddOrder={handleAddHennaBooking}

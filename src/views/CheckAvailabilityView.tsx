@@ -91,7 +91,7 @@ export const CheckAvailabilityView: React.FC<CheckAvailabilityViewProps> = ({
   };
 
   return (
-    <div className="pt-20 pb-16 px-2 sm:px-4 md:px-8 max-w-5xl mx-auto space-y-6 sm:space-y-8">
+    <div className="pt-40 lg:pt-20 pb-16 px-2 sm:px-4 md:px-8 max-w-5xl mx-auto space-y-6 sm:space-y-8">
       {/* Header */}
       <div className="text-center py-8 px-6 space-y-3 bg-[var(--sc-bg-soft)] border border-[var(--sc-border)] rounded-3xl">
         <p className="text-[10px] md:text-xs font-bold tracking-[0.25em] text-[var(--sc-emerald-dark)] upperc ase">

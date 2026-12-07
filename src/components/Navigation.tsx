@@ -201,6 +201,10 @@ export const Navigation: React.FC<NavigationProps> = ({
 
         {/* Mobile Services Bar */}
         <div className="lg:hidden flex items-center justify-around py-2 px-2 border-t border-[#E8DCC4] bg-[#F5EFE3] text-[11px] font-medium overflow-x-auto">
+          <button onClick={() => handleNavClick('home')} className="px-3 py-1.5 text-[#2B231A] font-bold flex items-center gap-1 shrink-0">
+            <span className="material-symbols-outlined text-sm text-[#C08A34]">home</span>
+            <span>Overview</span>
+          </button>
           <button
             onClick={() => {
               if (!isAuthenticated) {

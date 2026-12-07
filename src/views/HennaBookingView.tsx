@@ -679,7 +679,7 @@ export const HennaBookingView: React.FC<HennaBookingViewProps> = ({
   }
 
   return (
-    <div className="pt-20 pb-8 px-2 sm:px-4 md:px-8 max-w-5xl mx-auto space-y-6 sm:space-y-8">
+    <div className="pt-40 lg:pt-20 pb-8 px-2 sm:px-4 md:px-8 max-w-5xl mx-auto space-y-6 sm:space-y-8">
       {/* MEHENDI APPOINTMENT FORM */}
       <div className="bg-[var(--sc-surface)] text-[var(--sc-text)] rounded-3xl overflow-hidden border border-[var(--sc-border)] lux-card-shadow">
         {/* Header Banner */}
