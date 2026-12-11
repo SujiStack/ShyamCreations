@@ -100,7 +100,10 @@
 
 .btn-emerald {
   --tw-bg-opacity: 1;
-  background-color: rgb(192, 138, 52 / var(--tw-bg-opacity));
+  /* Valid space-separated rgb() syntax (commas + slash alpha is invalid and
+     drops the declaration, leaving the button transparent). Darker bronze
+     (#8C5F20) so white text passes contrast (~5.6:1) instead of ~3:1. */
+  background-color: rgb(140 95 32 / var(--tw-bg-opacity));
   transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.35s cubic-bezier(0.4, 0, 0.2, 1), filter 0.3s;
   position: relative;
   overflow: hidden;
@@ -108,7 +111,7 @@
 .btn-emerald:hover {
   filter: brightness(1.04);
   transform: translateY(-1px);
-  box-shadow: 0 14px 30px -10px rgba(192, 138, 52, 0.45);
+  box-shadow: 0 14px 30px -10px rgba(140, 95, 32, 0.45);
 }
 .btn-emerald::after {
   content: '';

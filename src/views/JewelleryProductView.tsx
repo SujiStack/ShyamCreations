@@ -22,6 +22,7 @@ import { ProductImage } from '../components/ProductImage';
 import { JewelleryLoadMore } from '../components/JewelleryLoadMore';
 import { JewelleryCardSkeleton } from '../components/JewelleryCardSkeleton';
 import { formatDateDDMMYY } from '../lib/dateFormat';
+import { resolveJewelleryCode } from '../lib/productCode';
 
 interface JewelleryProductViewProps {
   product: Product;
@@ -68,7 +69,7 @@ export const JewelleryProductView: React.FC<JewelleryProductViewProps> = ({
   onOpenWishlist,
   onRefreshJewellery,
 }) => {
-  const [activeTab, setActiveTab] = useState<'all' | 'bridal' | 'minimal' | 'hair' | 'buy' | 'rent'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'bridal' | 'minimal' | 'hair' | 'rent'>('all');
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [detailImageIndex, setDetailImageIndex] = useState<number>(0);
@@ -141,7 +142,6 @@ export const JewelleryProductView: React.FC<JewelleryProductViewProps> = ({
     : activeTab === 'bridal' ? (p.category === 'Bridal' || p.category === 'Royal')
     : activeTab === 'minimal' ? p.category === 'Minimal'
     : activeTab === 'hair' ? p.category === 'Hair'
-    : activeTab === 'buy' ? p.type === 'Sale'
     : activeTab === 'rent' ? p.type === 'Rental'
     : true
   ));
@@ -491,7 +491,6 @@ export const JewelleryProductView: React.FC<JewelleryProductViewProps> = ({
           { id: 'bridal', label: 'Bridal' },
           { id: 'minimal', label: 'Minimal' },
           { id: 'hair', label: 'Hair' },
-          { id: 'buy', label: 'Buy' },
           { id: 'rent', label: 'Rent' },
         ].map((tab) => (
           <button key={tab.id} onClick={() => setActiveTab(tab.id)}
@@ -615,18 +614,19 @@ export const JewelleryProductView: React.FC<JewelleryProductViewProps> = ({
         const inStock = maxStock > 0;
         const currentQty = getProductQty(selectedDetailProduct.id);
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-200">
-            <div className="bg-[var(--sc-surface)] rounded-3xl p-6 md:p-8 max-w-lg w-full border border-[var(--sc-border)]/40 space-y-5 relative max-h-[90vh] overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 sm:p-4 animate-in fade-in duration-200">
+            <div className="bg-[var(--sc-surface)] rounded-3xl p-4 sm:p-8 max-w-lg w-full border border-[var(--sc-border)]/40 space-y-3 sm:space-y-5 relative max-h-[92dvh] overflow-y-auto">
               <div className="flex justify-between items-start border-b border-[var(--sc-border)]/30 pb-3">
                 <div>
                   <span className="text-[10px] font-bold uppercase tracking-widest text-[var(--sc-emerald-dark)] bg-[var(--sc-emerald-dark)]/10 px-3 py-1 rounded-full">{selectedDetailProduct.category}</span>
-                  <h2 className="font-serif text-2xl font-bold text-[var(--sc-text)] mt-2">{selectedDetailProduct.name}</h2>
+                  <h2 className="font-serif text-xl sm:text-2xl font-bold text-[var(--sc-text)] mt-2">{selectedDetailProduct.name}</h2>
+                  <p className="text-[10px] font-mono text-[var(--sc-text-dim)] mt-1">Item ID: {resolveJewelleryCode(selectedDetailProduct)}</p>
                 </div>
                 <button onClick={() => setSelectedDetailProduct(null)} className="p-2 hover:bg-[var(--sc-accent-warm)] rounded-full cursor-pointer">
                   <span className="material-symbols-outlined text-lg">close</span>
                 </button>
               </div>
-              <div className="relative aspect-square bg-[var(--sc-bg-soft)] rounded-2xl p-4 border border-[var(--sc-border)] flex items-center justify-center overflow-hidden">
+              <div className="relative h-52 sm:h-auto sm:aspect-square bg-[var(--sc-bg-soft)] rounded-2xl p-4 border border-[var(--sc-border)] flex items-center justify-center overflow-hidden">
                 <ProductImage src={detailImageSrc} alt={selectedDetailProduct.name} className="max-h-full object-contain" />
                 {detailImages.length > 1 && (
                   <>
@@ -698,7 +698,7 @@ export const JewelleryProductView: React.FC<JewelleryProductViewProps> = ({
         const totalPayableNum = subtotal + securityDepositNum + shippingFeeNum;
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-3 md:p-6 animate-in fade-in duration-200 overflow-y-auto">
-            <div className="bg-[var(--sc-bg-soft)] rounded-3xl p-5 md:p-8 max-w-2xl w-full border border-[var(--sc-border)]/60 shadow-2xl space-y-5 my-6 relative max-h-[92vh] overflow-y-auto">
+            <div className="bg-[var(--sc-bg-soft)] rounded-3xl p-5 md:p-8 max-w-2xl w-full border border-[var(--sc-border)]/60 shadow-2xl space-y-5 my-6 relative max-h-[92dvh] overflow-y-auto">
               <div className="flex justify-between items-start border-b border-[var(--sc-border)]/40 pb-3">
                 <div>
                   <span className="text-[10px] font-bold uppercase tracking-widest text-[var(--sc-emerald-dark)] bg-[var(--sc-emerald-dark)]/10 px-3 py-1 rounded-full">{isRental ? 'Jewellery Rental' : 'Direct Purchase'}</span>

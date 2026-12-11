@@ -4,6 +4,7 @@ import {
 } from './supabase';
 import { HennaBooking, JewelleryCustomer, JewelleryBooking, CustomerAccount, CartItem, JewelleryRental } from '../types';
 import { formatDateDDMMYY } from './dateFormat';
+import { getJewelleryCode } from './productCode';
 
 export interface DBJewelleryBookingRow {
   id?: string;
@@ -224,6 +225,7 @@ export interface DBMessageRow {
 
 export interface DBJewelleryRow {
   id?: string;
+  product_code?: string;
   name: string;
   category?: string;
   type?: string;
@@ -231,13 +233,8 @@ export interface DBJewelleryRow {
   amount?: number | string;
   rental_price_day?: string;
   stock?: number;
-  stock_count?: number;
-  stock_label?: string;
   image?: string;
   images?: string | string[];
-  description?: string;
-  material?: string;
-  weight?: string;
   inclusion?: string;
   created_at?: string;
 }
@@ -871,15 +868,29 @@ export async function fetchSupabaseJewellery(page = 0, perPage?: number): Promis
         // Order newest-first in the database so pagination pages (and the
         // Overview's newest-4 preview) are globally newest, not just sorted
         // within the fetched page.
-        const queryBuilder = supabase
-          .from(table)
-          .select('id, created_at, name, category, type, price, amount, rental_price_day, stock, stock_label, image, images, description, material, weight, inclusion')
-          .order('created_at', { ascending: false });
+        // NOTE: `images` (legacy JSONB array of base64 duplicates) is NOT
+        // selected — it alone was ~20 MB across the catalogue and made every
+        // fetch crawl. The single `image` field carries the photo (the mapper
+        // already prefers it); the column is dropped by migration.
+        const COLUMNS_WITH_CODE = 'id, product_code, created_at, name, category, type, amount, rental_price_day, stock, image, inclusion';
+        const COLUMNS_WITHOUT_CODE = 'id, created_at, name, category, type, amount, rental_price_day, stock, image, inclusion';
+        const runQuery = async (cols: string) => {
+          const qb = supabase
+            .from(table)
+            .select(cols)
+            .order('created_at', { ascending: false });
+          return perPage && perPage > 0
+            ? await qb.range(page * perPage, (page + 1) * perPage - 1)
+            : await qb;
+        };
 
-        const { data, error } =
-          perPage && perPage > 0
-            ? await queryBuilder.range(page * perPage, (page + 1) * perPage - 1)
-            : await queryBuilder;
+        // product_code exists after the 20261211 migration — if this database
+        // has not applied it yet, fall back to the column list without it
+        // (the mapper derives the same code from the id).
+        let { data, error } = await runQuery(COLUMNS_WITH_CODE);
+        if (error && /product_code/.test(error.message || '')) {
+          ({ data, error } = await runQuery(COLUMNS_WITHOUT_CODE));
+        }
 
         if (error) {
           console.warn(`[Supabase] Table "${table}" fetch notice:`, error.message);
@@ -982,17 +993,13 @@ export async function fetchSupabaseJewellery(page = 0, perPage?: number): Promis
         ];
       }
 
-      // 4. Resolve Price / Purchase Amount
-      let priceStr = row.price;
+      // 4. Resolve Price / Purchase Amount — `amount` (numeric) is the single
+      // source of truth; the display string is derived from it. (The text
+      // `price` column was dropped as a duplicate.) Alias fallbacks kept for
+      // any non-standard source rows.
       const numericAmount = row.amount ?? row.cost ?? row.sale_price ?? row.selling_price ?? row.rate;
-      if (!priceStr && numericAmount !== undefined && numericAmount !== null) {
-        const num = typeof numericAmount === 'number' ? numericAmount : parseInt(String(numericAmount).replace(/[^0-9]/g, ''), 10);
-        priceStr = isNaN(num) ? '₹15,000' : `₹${num.toLocaleString('en-IN')}`;
-      }
-      if (!priceStr || !priceStr.includes('₹')) {
-        const cleanDigits = String(priceStr || '').replace(/[^0-9]/g, '');
-        priceStr = cleanDigits ? `₹${parseInt(cleanDigits, 10).toLocaleString('en-IN')}` : '₹18,000';
-      }
+      const amountNum = typeof numericAmount === 'number' ? numericAmount : parseInt(String(numericAmount ?? '').replace(/[^0-9]/g, ''), 10);
+      const priceStr = isNaN(amountNum) || amountNum <= 0 ? '₹18,000' : `₹${amountNum.toLocaleString('en-IN')}`;
 
       // 5. Resolve Rental Price
       let rentalPriceDay =
@@ -1008,51 +1015,37 @@ export async function fetchSupabaseJewellery(page = 0, perPage?: number): Promis
         rentalPriceDay = `${rentalPriceDay}/day`;
       }
 
-      // 6. Resolve Stock
+      // 6. Resolve Stock — `stock` is the single source of truth (the duplicate
+      // `stock_count` column was dropped; it had already drifted from `stock`).
       const stockNum =
         row.stock !== undefined && row.stock !== null
           ? Number(row.stock)
-          : (row.stock_count !== undefined && row.stock_count !== null
-              ? Number(row.stock_count)
-              : (row.quantity !== undefined && row.quantity !== null
-                  ? Number(row.quantity)
-                  : (row.qty !== undefined ? Number(row.qty) : (row.available_stock !== undefined ? Number(row.available_stock) : 4))));
+          : (row.quantity !== undefined && row.quantity !== null
+              ? Number(row.quantity)
+              : (row.qty !== undefined ? Number(row.qty) : (row.available_stock !== undefined ? Number(row.available_stock) : 4)));
 
       const safeStock = isNaN(stockNum) || stockNum < 0 ? 0 : stockNum;
-      const stockLabel =
-        row.stock_label ||
-        (safeStock === 0 ? 'Out of Stock' : (safeStock === 1 ? '1 Unit Available' : `${safeStock} Available`));
+      // `stock` (integer) is the single source of truth; the label is derived
+      // here. (The text `stock_label` column was dropped as a duplicate.)
+      const stockLabel = safeStock === 0 ? 'Out of Stock' : (safeStock === 1 ? '1 Unit Available' : `${safeStock} Available`);
 
-      // 7. Resolve Product Details
-      const description =
-        row.description ||
-        row.details ||
-        row.desc ||
-        row.summary ||
-        'Exquisite traditional handcrafted piece curated for grand occasions, weddings, and celebrations.';
-
-      const material =
-        row.material ||
-        row.metal ||
-        row.finish ||
-        '22k Gold Plated, Kundan & Hand-strung Pearls';
-
-      const weight = row.weight || row.gram_weight || row.net_weight || '180 grams';
+      // 7. Resolve Product Details (inclusion only — description/material/weight
+      // columns were dropped from the catalogue, see 20261211 migration)
       const inclusion = row.inclusion || row.inclusions || row.package_contents || 'Complete Jewellery Set with velvet box';
 
       return {
         id: String(row.id || `supa-jewel-${index}-${Date.now()}`),
+        productCode: row.product_code || getJewelleryCode(String(row.id || '')),
         name: resolvedName,
         category: resolvedCategory,
         type: resolvedType,
         price: priceStr,
-        rentalPriceDay,
+        // Rental rate exists only for Rental items — Sale items carry none
+        // (stored NULL in DB; do not resurrect the old default here).
+        rentalPriceDay: resolvedType === 'Rental' ? rentalPriceDay : undefined,
         stock: safeStock,
         stockLabel,
         images: imageList,
-        description,
-        material,
-        weight,
         inclusion,
       };
     });
@@ -1125,7 +1118,7 @@ export async function resolveJewelleryProductImage(
  * Resize + compress a base64 data URL image before saving (reduce payload /
  * network timeouts). Falls back to the original value when compression fails.
  */
-async function compressBase64Image(base64: string, maxDim = 1600, quality = 0.85): Promise<string> {
+async function compressBase64Image(base64: string, maxDim = 1200, quality = 0.85): Promise<string> {
   if (!base64 || !base64.startsWith('data:')) return base64;
   try {
     const img = new Image();
@@ -1175,16 +1168,18 @@ export async function insertSupabaseJewellery(item: DBJewelleryRow): Promise<boo
     name: item.name,
     category: item.category || 'Bridal',
     type: item.type || 'Sale',
-    price: item.price || `₹${numericAmount.toLocaleString('en-IN')}`,
     amount: numericAmount,
-    rental_price_day: item.rental_price_day || '₹1,500/day',
+    // Rental rate is stored only for Rental items — Sale items get NULL
+    // (previously a hard-coded default polluted every Sale row).
+    rental_price_day: item.type === 'Rental' ? (item.rental_price_day || null) : null,
     stock: item.stock ?? 5,
-    stock_label: item.stock_label || `${item.stock ?? 5} Available`,
     image: resolvedImageUrl,
-    description: item.description || '',
-    material: item.material || '',
-    weight: item.weight || '',
     inclusion: item.inclusion || '',
+    // Persist the recognizable code (derived from the id when not supplied —
+    // matches the DB backfill/trigger derivation in the 20261211 migration).
+    ...(item.product_code || item.id
+      ? { product_code: item.product_code || getJewelleryCode(String(item.id)) }
+      : {}),
   };
 
   // Only pass id if it is a valid UUID or integer, to prevent postgres type mismatch errors
@@ -1201,16 +1196,23 @@ export async function insertSupabaseJewellery(item: DBJewelleryRow): Promise<boo
       console.warn('Upsert to jewellery table warning, trying insert without id:', res.error.message);
       const { id, ...noIdPayload } = rowPayload;
       res = await supabase.from('jewellery').insert([noIdPayload]);
+      // Pre-migration databases have no product_code column — retry without
+      // it (the trigger-less table simply stores no code; the app derives it).
+      if (res.error && /product_code/.test(res.error.message || '')) {
+        const { product_code: _pc, ...noCodePayload } = noIdPayload;
+        res = await supabase.from('jewellery').insert([noCodePayload]);
+      }
     }
 
     if (!res.error) return true;
 
-    // 2. Try 'products' table fallback
+    // 2. Try 'products' table fallback (legacy table — no product_code column)
     console.warn('Jewellery table insert failed, falling back to products table:', res.error?.message);
-    let prodRes = await supabase.from('products').upsert([rowPayload]);
+    const { product_code: _ignoredProductCode, ...prodPayload } = rowPayload;
+    let prodRes = await supabase.from('products').upsert([prodPayload]);
     if (prodRes.error) {
-      const { id, ...noIdPayload } = rowPayload;
-      prodRes = await supabase.from('products').insert([noIdPayload]);
+      const { id: _pid, ...noIdProdPayload } = prodPayload;
+      prodRes = await supabase.from('products').insert([noIdProdPayload]);
     }
 
     if (!prodRes.error) return true;
@@ -1219,6 +1221,65 @@ export async function insertSupabaseJewellery(item: DBJewelleryRow): Promise<boo
     return false;
   } catch (err) {
     console.error('Supabase insert jewellery exception:', err);
+    return false;
+  }
+}
+
+/**
+ * Partially update a jewellery row located by its recognizable product_code
+ * (e.g. JEW-674713) — only the columns present in `patch` are written, unlike
+ * insertSupabaseJewellery which upserts the full row (used for NEW items).
+ * Patch keys are DB column names: name, category, type, amount,
+ * rental_price_day (null allowed), stock, image, inclusion.
+ * A base64 `image` value is compressed before writing, same as insert.
+ * Falls back to the UUID id if no row matches the code (legacy rows).
+ * Returns true only when a row was actually updated.
+ */
+export async function updateJewelleryByCode(
+  productCode: string,
+  patch: Record<string, any>,
+  fallbackId?: string
+): Promise<boolean> {
+  if (!isSupabaseConfigured() || !productCode) return false;
+
+  const payload: Record<string, any> = {};
+  if (patch.name !== undefined) payload.name = patch.name;
+  if (patch.category !== undefined) payload.category = patch.category;
+  if (patch.type !== undefined) payload.type = patch.type;
+  if (patch.amount !== undefined) payload.amount = patch.amount;
+  if ('rental_price_day' in patch) payload.rental_price_day = patch.rental_price_day || null;
+  if (patch.stock !== undefined) payload.stock = patch.stock;
+  if (patch.image !== undefined) payload.image = patch.image ? await compressBase64Image(patch.image) : patch.image;
+  if (patch.inclusion !== undefined) payload.inclusion = patch.inclusion;
+
+  if (Object.keys(payload).length === 0) return true; // nothing edited
+
+  try {
+    const byCode = await supabase
+      .from('jewellery')
+      .update(payload)
+      .eq('product_code', productCode)
+      .select('id');
+    if (!byCode.error && Array.isArray(byCode.data) && byCode.data.length > 0) {
+      return true;
+    }
+    if (byCode.error) {
+      console.warn('Update by product_code failed, trying id fallback:', byCode.error.message);
+    }
+    if (fallbackId) {
+      const byId = await supabase
+        .from('jewellery')
+        .update(payload)
+        .eq('id', fallbackId)
+        .select('id');
+      if (!byId.error && Array.isArray(byId.data) && byId.data.length > 0) {
+        return true;
+      }
+      console.warn('Update by id fallback failed:', byId.error?.message);
+    }
+    return false;
+  } catch (err) {
+    console.error('updateJewelleryByCode exception:', err);
     return false;
   }
 }
@@ -1324,6 +1385,18 @@ export async function loginSupabaseAdmin(
   }
 
   return { success: false, error: 'Admin portal requires the Supabase backend to be configured and reachable.' };
+}
+
+/**
+ * End the admin's Supabase Auth session for real (not just local UI state),
+ * so Logout actually signs out — the next Admin entry requires the password.
+ */
+export async function logoutSupabaseAdmin(): Promise<void> {
+  try {
+    await supabase.auth.signOut();
+  } catch (e) {
+    console.warn('Failed to sign out admin:', e);
+  }
 }
 
 /**
@@ -2657,10 +2730,7 @@ export async function decrementProductStockInDb(
       const newStock = Math.max(0, currentStock - decrementQty);
       await supabase
         .from('jewellery')
-        .update({
-          stock: newStock,
-          stock_label: newStock === 0 ? 'Out of Stock' : `${newStock} Available`,
-        })
+        .update({ stock: newStock })
         .eq('id', productId);
       return true;
     }
@@ -2677,10 +2747,7 @@ export async function decrementProductStockInDb(
       const newStock = Math.max(0, currentStock - decrementQty);
       await supabase
         .from('products')
-        .update({
-          stock: newStock,
-          stock_label: newStock === 0 ? 'Out of Stock' : `${newStock} Available`,
-        })
+        .update({ stock: newStock })
         .eq('id', productId);
       return true;
     }

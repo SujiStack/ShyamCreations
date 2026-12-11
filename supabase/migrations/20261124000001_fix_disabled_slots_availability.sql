@@ -31,13 +31,15 @@ BEGIN
     SELECT 1 FROM information_schema.tables
     WHERE table_schema = 'public' AND table_name = 'disabled_slots'
   ) THEN
+    -- bookings_availability.date is DATE, legacy disabled_slots.date is TEXT
+    -- (ISO yyyy-mm-dd as written by the app) — cast so the comparison works.
     INSERT INTO public.bookings_availability (date, slot, status)
-    SELECT d.date, d.slot, 'disabled'
+    SELECT d.date::date, d.slot, 'disabled'
     FROM public.disabled_slots d
     WHERE NOT EXISTS (
       SELECT 1
       FROM public.bookings_availability ba
-      WHERE ba.date = d.date AND ba.slot = d.slot
+      WHERE ba.date = d.date::date AND ba.slot = d.slot
     );
   END IF;
 END

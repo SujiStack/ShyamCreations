@@ -262,7 +262,7 @@ serve(async (req) => {
           if (itm.productId) {
             const { data: currentJewel } = await supabaseAdmin
               .from("jewellery")
-              .select("stock, stock_label")
+              .select("stock")
               .eq("id", itm.productId)
               .single();
 
@@ -270,10 +270,7 @@ serve(async (req) => {
               const newStock = Math.max(0, currentJewel.stock - (itm.quantity || 1));
               await supabaseAdmin
                 .from("jewellery")
-                .update({
-                  stock: newStock,
-                  stock_label: newStock > 0 ? `${newStock} Available` : "Out of Stock",
-                })
+                .update({ stock: newStock })
                 .eq("id", itm.productId);
             }
           }

@@ -8,6 +8,8 @@ export type ServiceCategoryKey = 'mehendi' | 'jewellery';
 
 export interface Product {
   id: string;
+  /** Recognizable display code (e.g. JEW-902689), persisted in jewellery.product_code. */
+  productCode?: string;
   name: string;
   category: string;
   type: string;
@@ -16,9 +18,6 @@ export interface Product {
   stock?: number;
   stockLabel?: string;
   images: string[];
-  description?: string;
-  material?: string;
-  weight?: string;
   inclusion?: string;
 }
 

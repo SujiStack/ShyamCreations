@@ -4,7 +4,9 @@ import { ViewMode, Product, HennaBooking, JewelleryRental, JewelleryCustomer, Je
 import {
   isSupabaseConfigured,
   loginSupabaseAdmin,
+  logoutSupabaseAdmin,
   insertSupabaseJewellery,
+  updateJewelleryByCode,
   deleteSupabaseJewellery,
   fetchSupabaseJewelleryCustomers,
   updateSupabaseJewelleryCustomerStatus,
@@ -23,6 +25,7 @@ import {
   SupabaseDiagnosticResult,
 } from '../lib/supabaseService';
 import { COURIER_OPTIONS, buildTrackingUrl } from '../lib/tracking';
+import { getJewelleryCode, resolveJewelleryCode } from '../lib/productCode';
 import {
   getSupabaseCredentials,
 } from '../lib/supabase';
@@ -46,6 +49,21 @@ interface AdminPortalViewProps {
   onSelectProduct?: (product: Product) => void;
   onRefreshJewellery?: () => Promise<void>;
   onUpdateDisabledSlots?: (slots: DisabledSlot[]) => void;
+}
+
+/**
+ * Random ID generator for new jewellery items — crypto-grade random UUID
+ * (matches the jewellery.id UUID primary key in Supabase), with a
+ * Math.random v4-style fallback for older/non-secure contexts.
+ */
+function generateRandomId(): string {
+  const c = (globalThis as any).crypto as Crypto | undefined;
+  if (c?.randomUUID) return c.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => {
+    const r = (Math.random() * 16) | 0;
+    const v = ch === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
 }
 
 export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
@@ -97,11 +115,11 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
     }
   }, [hennaBookings]);
 
-  useEffect(() => {
-    if (products && products.length > 0) {
-      setDbProducts(products);
-    }
-  }, [products]);
+  // NOTE: App `products` is the paginated storefront catalogue (first page
+  // only) — deliberately NOT synced into dbProducts here. The Admin list is
+  // the full catalogue, loaded via refreshDbProductsFull() on login/save/
+  // delete; syncing the paginated prop overwrote it with just the first
+  // page, so Inventory appeared to show only a few products.
 
   useEffect(() => {
     if (disabledSlots) {
@@ -284,6 +302,17 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
     setIsLoadingBookings(false);
   };
 
+  // Load the FULL jewellery catalogue (no pagination) into the Admin list.
+  // Returns the number of items loaded (0 = fetch failed/empty, list kept).
+  const refreshDbProductsFull = async (): Promise<number> => {
+    const data = await fetchSupabaseJewellery();
+    if (data && data.length > 0) {
+      setDbProducts(data);
+      return data.length;
+    }
+    return 0;
+  };
+
   // Comprehensive Database Fetch Function called on Admin Login or Refresh
   const loadAllDatabaseData = async () => {
     setIsRefreshingAll(true);
@@ -303,16 +332,15 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
       console.warn('Error fetching DB Henna bookings:', e);
     }
 
-    // 2. Fetch Jewellery Inventory from Database
+    // 2. Fetch Jewellery Inventory from Database.
+    // Refresh the storefront catalogue FIRST, then load the full Admin list
+    // last — the other order let the paginated storefront refresh clobber
+    // the full list (Inventory shrank to one page after login).
     try {
-      const jewelleryData = await fetchSupabaseJewellery();
-      if (jewelleryData && jewelleryData.length > 0) {
-        setDbProducts(jewelleryData);
-        fetchedJewelCount = jewelleryData.length;
-      }
       if (onRefreshJewellery) {
         await onRefreshJewellery();
       }
+      fetchedJewelCount = await refreshDbProductsFull();
     } catch (e) {
       console.warn('Error fetching DB Jewellery inventory:', e);
     }
@@ -350,7 +378,17 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
   };
 
   const handleDeleteBookingRecord = async (idOrRef: string) => {
-    if (!window.confirm(`Are you sure you want to delete jewellery booking ${idOrRef}?`)) return;
+    const res = await Swal.fire({
+      icon: 'warning',
+      title: 'Delete this booking?',
+      text: `Jewellery booking ${idOrRef} will be permanently deleted.`,
+      showCancelButton: true,
+      confirmButtonText: 'Yes, delete',
+      cancelButtonText: 'Cancel',
+      confirmButtonColor: '#dc2626',
+      cancelButtonColor: 'var(--sc-emerald)',
+    });
+    if (!res.isConfirmed) return;
     await deleteSupabaseJewelleryBooking(idOrRef);
     setJewelleryBookingsList((prev) => prev.filter((item) => item.id !== idOrRef && item.bookingRef !== idOrRef));
   };
@@ -363,7 +401,17 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
   };
 
   const handleDeleteCustomer = async (idOrRef: string) => {
-    if (!window.confirm(`Are you sure you want to delete customer record ${idOrRef}?`)) return;
+    const res = await Swal.fire({
+      icon: 'warning',
+      title: 'Delete this customer record?',
+      text: `Customer record ${idOrRef} will be permanently deleted.`,
+      showCancelButton: true,
+      confirmButtonText: 'Yes, delete',
+      cancelButtonText: 'Cancel',
+      confirmButtonColor: '#dc2626',
+      cancelButtonColor: 'var(--sc-emerald)',
+    });
+    if (!res.isConfirmed) return;
     await deleteSupabaseJewelleryCustomer(idOrRef);
     setCustomersList((prev) => prev.filter((item) => item.id !== idOrRef && item.orderRef !== idOrRef));
   };
@@ -385,9 +433,13 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    // End the Supabase session first, then drop local admin state — the
+    // portal returns to the password login screen immediately.
+    await logoutSupabaseAdmin();
     setIsAuthenticated(false);
     setAdminUser(null);
+    setLoginPassword('');
   };
 
 
@@ -402,9 +454,6 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
     stock: 4,
     stockLabel: '4 Available',
     images: ['https://lh3.googleusercontent.com/aida-public/AB6AXuBjFHTab9h762r8M6V6-ZdWjsTXARICmnrQBUgUkXVLgeu_JNQNaOfUnfMM0oeFiakmwOHEnTE6dRxQP0CJ4wpUSrmzWOCHGKYawcEG8EjCwVi2nvKrLbenZ3j_j5cwa_8rK76POfQx-E9RarHxDZQHwzoLAysDrfXnhw9e1f5NConq3ZOCilQmud9ogQz_-WNnvoTtWt6216gAnXWMHT24mMGMSHiVcElTz8hcKjxb6rdM_ELubhwLABBQXHHDHOj3bPedbyXzIODj'],
-    description: 'Masterpiece bridal ornament.',
-    material: '22k Gold Plated, Kundan, Pearls',
-    weight: '200 grams',
     inclusion: 'Necklace, Earrings',
   });
 
@@ -451,9 +500,6 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
       stock: 4,
       stockLabel: '4 Available',
       images: ['https://lh3.googleusercontent.com/aida-public/AB6AXuBjFHTab9h762r8M6V6-ZdWjsTXARICmnrQBUgUkXVLgeu_JNQNaOfUnfMM0oeFiakmwOHEnTE6dRxQP0CJ4wpUSrmzWOCHGKYawcEG8EjCwVi2nvKrLbenZ3j_j5cwa_8rK76POfQx-E9RarHxDZQHwzoLAysDrfXnhw9e1f5NConq3ZOCilQmud9ogQz_-WNnvoTtWt6216gAnXWMHT24mMGMSHiVcElTz8hcKjxb6rdM_ELubhwLABBQXHHDHOj3bPedbyXzIODj'],
-      description: 'Masterpiece bridal ornament.',
-      material: '22k Gold Plated, Kundan, Pearls',
-      weight: '200 grams',
       inclusion: 'Necklace, Earrings',
     });
     setEditingProduct(null);
@@ -471,9 +517,6 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
       stock: prod.stock,
       stockLabel: prod.stockLabel,
       images: prod.images,
-      description: prod.description,
-      material: prod.material,
-      weight: prod.weight,
       inclusion: prod.inclusion,
     });
     setIsAddModalOpen(true);
@@ -481,61 +524,106 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
 
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Success alert + card close happen only after Supabase confirms the
+    // save (insertSupabaseJewellery resolves true). Local-only mode
+    // (Supabase not configured) counts as saved.
+    let savedToDb = !isSupabaseConfigured();
+    let savedProduct: Product | null = null;
     if (editingProduct) {
       const updatedProd = {
         ...editingProduct,
         ...formData,
       };
+      savedProduct = updatedProd;
       onUpdateProduct(updatedProd);
 
-      // Insert/update into Supabase table if connected
+      // Edit = partial update: diff form vs original and PATCH only the
+      // columns that changed, located by the recognisable JEW-… code.
+      // (New products take the full-row insert in the else branch below.)
       if (isSupabaseConfigured()) {
-        await insertSupabaseJewellery({
-          id: updatedProd.id,
-          name: updatedProd.name,
-          category: updatedProd.category,
-          type: updatedProd.type,
-          price: updatedProd.price,
-          rental_price_day: updatedProd.rentalPriceDay,
-          stock: updatedProd.stock,
-          stock_label: updatedProd.stockLabel,
-          images: updatedProd.images,
-          description: updatedProd.description,
-          material: updatedProd.material,
-          weight: updatedProd.weight,
-          inclusion: updatedProd.inclusion,
-        });
+        const patch: Record<string, any> = {};
+        if (formData.name !== editingProduct.name) patch.name = formData.name;
+        if (formData.category !== editingProduct.category) patch.category = formData.category;
+        if (formData.type !== editingProduct.type) patch.type = formData.type;
+        const newAmount = parseInt((formData.price || '').replace(/[^0-9]/g, ''), 10) || 0;
+        const oldAmount = parseInt((editingProduct.price || '').replace(/[^0-9]/g, ''), 10) || 0;
+        if (newAmount !== oldAmount) patch.amount = newAmount;
+        if (formData.type === 'Rental') {
+          if (formData.rentalPriceDay !== (editingProduct.rentalPriceDay || '')) {
+            patch.rental_price_day = formData.rentalPriceDay || null;
+          }
+        } else if (editingProduct.type === 'Rental') {
+          patch.rental_price_day = null; // switched to Sale — clear stored rate
+        }
+        if (formData.stock !== editingProduct.stock) patch.stock = formData.stock;
+        if (formData.images?.[0] !== editingProduct.images?.[0]) patch.image = formData.images?.[0] || '';
+        if (formData.inclusion !== editingProduct.inclusion) patch.inclusion = formData.inclusion || '';
+
+        savedToDb = Object.keys(patch).length === 0
+          ? true // nothing edited — no DB call needed
+          : await updateJewelleryByCode(resolveJewelleryCode(editingProduct), patch, editingProduct.id);
       }
     } else {
       const newProd: Product = {
-        id: `prod-${Date.now()}`,
+        // Random ID for new jewellery. jewellery.id is a UUID PK in Supabase,
+        // so a random UUID keeps the local product id identical to the DB row
+        // (stable across refresh) instead of a throwaway timestamp id that
+        // gets swapped for the DB-generated UUID on the next catalogue load.
+        id: generateRandomId(),
         ...formData,
       };
+      newProd.productCode = getJewelleryCode(newProd.id);
+      savedProduct = newProd;
       onAddProduct(newProd);
 
       // Insert into Supabase table if connected
       if (isSupabaseConfigured()) {
-        await insertSupabaseJewellery({
+        savedToDb = await insertSupabaseJewellery({
           id: newProd.id,
+          product_code: newProd.productCode,
           name: newProd.name,
           category: newProd.category,
           type: newProd.type,
           price: newProd.price,
           rental_price_day: newProd.rentalPriceDay,
           stock: newProd.stock,
-          stock_label: newProd.stockLabel,
           images: newProd.images,
-          description: newProd.description,
-          material: newProd.material,
-          weight: newProd.weight,
           inclusion: newProd.inclusion,
         });
       }
     }
-    if (onRefreshJewellery) {
-      await onRefreshJewellery();
+    if (!savedToDb) {
+      // DB save failed — keep the entry card open so the admin can retry,
+      // and say so instead of claiming success.
+      await Swal.fire({
+        icon: 'error',
+        title: 'Could Not Save Product',
+        text: `"${formData.name}" could not be saved to the database. Please check the Supabase connection and try again.`,
+        confirmButtonColor: 'var(--sc-emerald)',
+      });
+      return;
+    }
+    // Reflect the just-saved item in the Admin list locally (already
+    // confirmed in Supabase) and confirm right away — the catalogue refetch
+    // (storefront page + full Admin list) runs in the background instead of
+    // blocking the success message for seconds on every save.
+    if (savedProduct) {
+      const sp = savedProduct;
+      setDbProducts((prev) =>
+        prev.some((p) => p.id === sp.id)
+          ? prev.map((p) => (p.id === sp.id ? sp : p))
+          : [sp, ...prev]
+      );
     }
     setIsAddModalOpen(false);
+    void (async () => {
+      try {
+        if (onRefreshJewellery) await onRefreshJewellery();
+        await refreshDbProductsFull();
+      } catch (refreshErr) {
+        console.warn('Background catalogue refresh failed:', refreshErr);
+      }
+    })();
     await Swal.fire({
       icon: 'success',
       title: editingProduct ? 'Product Updated' : 'Product Saved',
@@ -549,15 +637,24 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
     if (isSupabaseConfigured()) {
       await deleteSupabaseJewellery(prodId);
     }
-    if (onRefreshJewellery) {
-      await onRefreshJewellery();
-    }
+    // Remove locally at once; sync storefront + full Admin list in background.
+    setDbProducts((prev) => prev.filter((p) => p.id !== prodId));
+    void (async () => {
+      try {
+        if (onRefreshJewellery) await onRefreshJewellery();
+        await refreshDbProductsFull();
+      } catch {
+        /* local list already updated */
+      }
+    })();
   };
 
   const filteredProducts = dbProducts.filter((p) => {
     const matchesSearch =
       p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.category.toLowerCase().includes(searchQuery.toLowerCase());
+      p.category.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      resolveJewelleryCode(p).toLowerCase().includes(searchQuery.toLowerCase()) ||
+      p.id.toLowerCase().includes(searchQuery.toLowerCase());
     const matchesType =
       filterType === 'ALL'
         ? true
@@ -577,6 +674,24 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
     r.productName.toLowerCase().includes(searchQuery.toLowerCase()) ||
     r.ref.toLowerCase().includes(searchQuery.toLowerCase())
   );
+
+  // Disabled slots filtered by the shared search box, keeping each slot's
+  // original index so Enable (delete) removes the row actually shown.
+  const filteredDisabledSlots = dbDisabledSlots
+    .map((slot, idx) => ({ slot, idx }))
+    .filter(({ slot }) => {
+      const q = searchQuery.toLowerCase();
+      return !q ||
+        slot.date.toLowerCase().includes(q) ||
+        formatDateDDMMYY(slot.date).toLowerCase().includes(q) ||
+        slot.timeSlot.toLowerCase().includes(q) ||
+        (slot.reason || '').toLowerCase().includes(q);
+    })
+    .sort((a, b) => {
+      const dateCompare = a.slot.date.localeCompare(b.slot.date);
+      if (dateCompare !== 0) return dateCompare;
+      return a.slot.timeSlot.localeCompare(b.slot.timeSlot);
+    });
 
   // RENDER ADMIN LOGIN SCREEN IF NOT AUTHENTICATED
   if (!isAuthenticated) {
@@ -602,13 +717,13 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
             <h1 className="font-serif text-2xl font-bold text-white tracking-tight pt-1">
               Shyam Admin Portal
             </h1>
-            <p className="text-xs text-[#8A7F72]">
+            {/* <p className="text-xs text-[#8A7F72]">
               Supabase Authenticated Management & Tracking
-            </p>
+            </p> */}
           </div>
 
           {/* Connection Badge & Config Button */}
-          <div className="space-y-2">
+          {/* <div className="space-y-2">
             <div className="flex items-center justify-between bg-[var(--sc-surface-alt)] p-3 rounded-xl border border-[var(--sc-border-dark)] text-xs">
               <span className="text-[#8A7F72] font-semibold">Supabase Backend:</span>
               {isSupabaseConfigured() ? (
@@ -632,7 +747,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
               <span className="material-symbols-outlined text-sm">settings_ethernet</span>
               <span>Supabase Connection & Diagnostics</span>
             </button>
-          </div>
+          </div> */}
 
           {authError && (
             <div className="space-y-2">
@@ -713,7 +828,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
           </form>
 
           {/* Supabase authentication notice */}
-          <div className="text-[11px] text-[#8A7F72] bg-[var(--sc-surface-alt)] p-3 rounded-xl border border-[var(--sc-border-dark)] space-y-1">
+          {/* <div className="text-[11px] text-[#8A7F72] bg-[var(--sc-surface-alt)] p-3 rounded-xl border border-[var(--sc-border-dark)] space-y-1">
             <p className="font-bold text-[#E0B45F] flex items-center gap-1">
               <span className="material-symbols-outlined text-xs">verified_user</span>
               <span>Supabase Admin Login:</span>
@@ -721,7 +836,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
             <p className="text-xs text-[#b8ae9c] leading-relaxed">
               Log in with your registered Supabase administrator email and password to track orders, manage henna bookings, and update jewellery inventory.
             </p>
-          </div>
+          </div> */}
         </div>
       </div>
     );
@@ -885,11 +1000,13 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
             </div>
           </div>
           <button
+            type="button"
             onClick={handleLogout}
-            className="p-2 hover:bg-red-500/20 text-red-400 rounded-lg transition-colors cursor-pointer"
+            className="px-2.5 py-2 hover:bg-red-500/20 text-red-400 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-bold shrink-0"
             title="Log Out Admin Session"
           >
             <span className="material-symbols-outlined text-base">logout</span>
+            <span>Log Out</span>
           </button>
         </div>
       </aside>
@@ -923,15 +1040,31 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                 type="text"
                 placeholder={
                   adminSection === 'INVENTORY'
-                    ? 'Search products, SKUs, or categories...'
+                    ? 'Search products, Item ID (JEW-…), or categories...'
                     : adminSection === 'HENNA'
                     ? 'Search client, reference code, or package...'
+                    : adminSection === 'CUSTOMERS'
+                    ? 'Search customers by name, phone, order ref...'
+                    : adminSection === 'JEWELLERY_BOOKINGS'
+                    ? 'Search bookings by ref, client, item, or location...'
+                    : adminSection === 'SLOTS'
+                    ? 'Search disabled slots by date, slot, or reason...'
                     : 'Search rental items or ref codes...'
                 }
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-10 pr-4 py-2.5 bg-[var(--sc-surface-alt-card)] border border-[var(--sc-border-dark)] rounded-xl text-xs text-white placeholder-[#8A7F72] focus:outline-none focus:border-[#E0B45F]"
+                className="w-full pl-10 pr-9 py-2.5 bg-[var(--sc-surface-alt-card)] border border-[var(--sc-border-dark)] rounded-xl text-xs text-white placeholder-[#8A7F72] focus:outline-none focus:border-[#E0B45F]"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-2.5 p-0.5 text-[#8A7F72] hover:text-white cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-base">close</span>
+                </button>
+              )}
             </div>
 
             <button
@@ -1072,6 +1205,27 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                   <span>{isRefreshingAll ? 'Fetching...' : 'Fetch Supabase'}</span>
                 </button>
 
+                <div className="relative">
+                  <span className="material-symbols-outlined absolute left-3 top-2.5 text-[#8A7F72] text-base">search</span>
+                  <input
+                    type="text"
+                    placeholder="Search name, Item ID (JEW-…), category..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-60 pl-9 pr-8 py-2 bg-[var(--sc-surface-alt)] border border-[var(--sc-border-dark)] rounded-xl text-xs text-white placeholder-[#8A7F72] focus:outline-none focus:border-[#E0B45F]"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Clear search"
+                      className="absolute right-2 top-2 p-0.5 text-[#8A7F72] hover:text-white cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-base">close</span>
+                    </button>
+                  )}
+                </div>
+
                 <div className="flex gap-1 bg-[var(--sc-surface-alt)] p-1 rounded-xl border border-[var(--sc-border-dark)]">
                   {(['ALL', 'SALE', 'RENTAL'] as const).map((mode) => (
                     <button
@@ -1116,8 +1270,8 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                           <p className="font-serif font-bold text-sm text-white">
                             {prod.name}
                           </p>
-                          <p className="text-[10px] text-[#8A7F72] font-mono">
-                            ID: {prod.id}
+                          <p className="text-[10px] text-[#8A7F72] font-mono" title={prod.id}>
+                            ID: {resolveJewelleryCode(prod)}
                           </p>
                         </div>
                       </td>
@@ -1159,8 +1313,18 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                           <span className="material-symbols-outlined text-base">edit</span>
                         </button>
                         <button
-                          onClick={() => {
-                            if (confirm(`Are you sure you want to delete ${prod.name}?`)) {
+                          onClick={async () => {
+                            const res = await Swal.fire({
+                              icon: 'warning',
+                              title: 'Delete this product?',
+                              text: `${prod.name} (${resolveJewelleryCode(prod)}) will be permanently deleted from the catalogue.`,
+                              showCancelButton: true,
+                              confirmButtonText: 'Yes, delete',
+                              cancelButtonText: 'Cancel',
+                              confirmButtonColor: '#dc2626',
+                              cancelButtonColor: 'var(--sc-emerald)',
+                            });
+                            if (res.isConfirmed) {
                               handleDeleteProductWithSupa(prod.id);
                             }
                           }}
@@ -1817,18 +1981,40 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                   Disabled slots cannot be booked by customers. Manage availability for Mehendi appointments.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setNewSlotDate('');
-                  setNewSlotTime('Morning Slot (09:00 AM - 01:00 PM)');
-                  setNewSlotReason('');
-                }}
-                className="px-4 py-2 bg-[#E0B45F] text-[var(--sc-surface-alt)] font-bold text-xs rounded-xl hover:bg-[#D4A24C] transition-all flex items-center gap-2 shadow"
-              >
-                <span className="material-symbols-outlined text-base">add</span>
-                <span>ADD DISABLED SLOT</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="relative">
+                  <span className="material-symbols-outlined absolute left-3 top-2.5 text-[#8A7F72] text-base">search</span>
+                  <input
+                    type="text"
+                    placeholder="Search date, slot, or reason..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-60 pl-9 pr-8 py-2 bg-[var(--sc-surface-alt)] border border-[var(--sc-border-dark)] rounded-xl text-xs text-white placeholder-[#8A7F72] focus:outline-none focus:border-[#E0B45F]"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Clear search"
+                      className="absolute right-2 top-2 p-0.5 text-[#8A7F72] hover:text-white cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-base">close</span>
+                    </button>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewSlotDate('');
+                    setNewSlotTime('Morning Slot (09:00 AM - 01:00 PM)');
+                    setNewSlotReason('');
+                  }}
+                  className="px-4 py-2 bg-[#E0B45F] text-[var(--sc-surface-alt)] font-bold text-xs rounded-xl hover:bg-[#D4A24C] transition-all flex items-center gap-2 shadow"
+                >
+                  <span className="material-symbols-outlined text-base">add</span>
+                  <span>ADD DISABLED SLOT</span>
+                </button>
+              </div>
             </div>
 
             {/* Add Disabled Slot Form */}
@@ -1924,14 +2110,14 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                         No disabled slots configured. All time slots are available for booking.
                       </td>
                     </tr>
+                  ) : filteredDisabledSlots.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="p-8 text-center text-[#8A7F72] text-xs">
+                        No disabled slots match &ldquo;{searchQuery}&rdquo;. Clear the search to see all slots.
+                      </td>
+                    </tr>
                   ) : (
-                    dbDisabledSlots
-                      .sort((a, b) => {
-                        const dateCompare = a.date.localeCompare(b.date);
-                        if (dateCompare !== 0) return dateCompare;
-                        return a.timeSlot.localeCompare(b.timeSlot);
-                      })
-                      .map((slot, idx) => (
+                    filteredDisabledSlots.map(({ slot, idx }) => (
                         <tr key={idx} className="hover:bg-[#262b28] transition-colors">
                           <td className="p-3.5 font-semibold text-white">
                             {formatDateDDMMYY(slot.date)}
@@ -2149,17 +2335,19 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                   />
                 </div>
 
-                <div className="space-y-1">
-                  <label className="font-bold text-[#8A7F72] uppercase">Rental Rate (per day)</label>
-                  <input
-                    type="text"
-                    value={formData.rentalPriceDay}
-                    onChange={(e) =>
-                      setFormData({ ...formData, rentalPriceDay: e.target.value })
-                    }
-                    className="w-full p-3 bg-[var(--sc-surface-alt)] border border-[var(--sc-border-dark)] rounded-lg text-white"
-                  />
-                </div>
+                {formData.type === 'Rental' && (
+                  <div className="space-y-1">
+                    <label className="font-bold text-[#8A7F72] uppercase">Rental Rate (per day)</label>
+                    <input
+                      type="text"
+                      value={formData.rentalPriceDay}
+                      onChange={(e) =>
+                        setFormData({ ...formData, rentalPriceDay: e.target.value })
+                      }
+                      className="w-full p-3 bg-[var(--sc-surface-alt)] border border-[var(--sc-border-dark)] rounded-lg text-white"
+                    />
+                  </div>
+                )}
 
                 <div className="space-y-1">
                   <label className="font-bold text-[#8A7F72] uppercase">Available Stock Count</label>
@@ -2179,25 +2367,6 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                   />
                 </div>
 
-                <div className="space-y-1">
-                  <label className="font-bold text-[#8A7F72] uppercase">Material Details</label>
-                  <input
-                    type="text"
-                    value={formData.material}
-                    onChange={(e) => setFormData({ ...formData, material: e.target.value })}
-                    className="w-full p-3 bg-[var(--sc-surface-alt)] border border-[var(--sc-border-dark)] rounded-lg text-white"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-bold text-[#8A7F72] uppercase">Description</label>
-                <textarea
-                  rows={2}
-                  value={formData.description}
-                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  className="w-full p-3 bg-[var(--sc-surface-alt)] border border-[var(--sc-border-dark)] rounded-lg text-white"
-                />
               </div>
 
               <div className="border-t border-[var(--sc-border-dark)] pt-4 flex justify-end gap-3">

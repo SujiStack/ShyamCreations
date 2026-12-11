@@ -271,10 +271,10 @@ export function App() {
       setJewelleryHasMore(false);
       setJewelleryPageError(null);
       await loadJewelleryPage(0, false);
-      const dbBookings = await fetchSupabaseBookings();
-      if (dbBookings) {
-        setHennaBookings(dbBookings);
-      }
+      // NOTE: henna bookings are intentionally NOT refetched here — this is
+      // the jewellery refresh (called after every product save), and the
+      // bookings/payments queries added seconds to each save for data the
+      // product flow doesn't use. Bookings load on mount + Admin sync.
     }
   };
 

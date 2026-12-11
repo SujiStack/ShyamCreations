@@ -39,9 +39,8 @@ export const JewelleryLoadMore: React.FC<JewelleryLoadMoreProps> = ({
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center gap-2.5 py-10">
-        <span className="material-symbols-outlined text-2xl text-[var(--sc-emerald)] animate-spin">progress_indicator</span>
-        <span className="text-[10px] uppercase tracking-[0.2em] text-[var(--sc-text-dim)]">Loading more photos…</span>
+      <div className="flex items-center justify-center py-10" role="status" aria-live="polite">
+        <span className="text-[10px] uppercase tracking-[0.2em] text-[var(--sc-text-dim)]">Loading...</span>
       </div>
     );
   }

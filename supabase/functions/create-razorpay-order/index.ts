@@ -74,14 +74,15 @@ serve(async (req) => {
       if (orderType === "jewellery_single" && jewelleryId) {
         const { data: jewel } = await supabaseAdmin
           .from("jewellery")
-          .select("price, amount")
+          .select("amount")
           .eq("id", jewelleryId)
           .single();
 
         if (jewel) {
+          // amount (numeric) is the single source of truth for price.
           const dbPrice = typeof jewel.amount === "number"
             ? jewel.amount
-            : parseInt(String(jewel.price || "0").replace(/\D/g, ""), 10);
+            : parseInt(String(jewel.amount || "0").replace(/\D/g, ""), 10);
           if (dbPrice > 0) {
             const qty = items?.[0]?.quantity || 1;
             const shipping = 50;
@@ -93,7 +94,7 @@ serve(async (req) => {
         const itemIds = items.map((i) => i.id);
         const { data: dbItems } = await supabaseAdmin
           .from("jewellery")
-          .select("id, price, amount")
+          .select("id, amount")
           .in("id", itemIds);
 
         if (dbItems && dbItems.length > 0) {
@@ -101,7 +102,7 @@ serve(async (req) => {
           for (const item of items) {
             const match = dbItems.find((d) => d.id === item.id);
             const unitPrice = match
-              ? (typeof match.amount === "number" ? match.amount : parseInt(String(match.price || "0").replace(/\D/g, ""), 10))
+              ? (typeof match.amount === "number" ? match.amount : parseInt(String(match.amount || "0").replace(/\D/g, ""), 10))
               : item.price;
             calculatedSubtotal += unitPrice * (item.quantity || 1);
           }
