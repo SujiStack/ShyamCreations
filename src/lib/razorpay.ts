@@ -40,7 +40,7 @@ export interface RazorpayPaymentResult {
  */
 export function getRazorpayKeyId(): string {
   const envKey = (import.meta.env.VITE_RAZORPAY_KEY_ID || '').trim();
-  return envKey || 'rzp_test_1DP5mmOlF5G5ag'; // standard test key placeholder
+  return envKey;
 }
 
 /**
@@ -74,10 +74,9 @@ export function loadRazorpayScript(): Promise<boolean> {
  */
 export function isRealRazorpayKey(keyId: string): boolean {
   if (!keyId) return false;
-  // A valid key starts with rzp_test_ or rzp_live_ and has meaningful length (> 18 chars) and is not the inactive dummy placeholder
+  // A valid key starts with rzp_test_ or rzp_live_ and has meaningful length (> 18 chars)
   return (
     (keyId.startsWith('rzp_test_') || keyId.startsWith('rzp_live_')) &&
-    keyId !== 'rzp_test_1DP5mmOlF5G5ag' &&
     keyId.length >= 18
   );
 }
@@ -138,16 +137,35 @@ export async function initiateRazorpayPayment(
     };
   }
 
-  // If the key is the placeholder/inactive test key and no real key is configured,
-  // we provide an interactive test-mode payment confirmation modal to prevent the "No appropriate payment method found" error
+  const isLiveKey = keyIdToUse.startsWith('rzp_live_');
+
+  // The test-mode simulator is only for test/no-key setups. A live key must
+  // never fall through to it — not even a malformed one.
   if (!isRealRazorpayKey(keyIdToUse)) {
+    if (isLiveKey) {
+      return {
+        success: false,
+        error: 'Live payment is misconfigured (invalid Razorpay Key ID). Please contact us before paying.',
+      };
+    }
+    // No real key configured: interactive test-mode modal to prevent the
+    // "No appropriate payment method found" error
     return showTestModePaymentModal(options);
   }
 
   // 2. Open Razorpay Checkout modal for real/configured keys
   return new Promise((resolve) => {
     if (!isScriptLoaded || typeof window.Razorpay === 'undefined') {
-      // Fallback to simulation
+      if (isLiveKey) {
+        // Never simulate a live payment — fail honestly instead.
+        resolve({
+          success: false,
+          error: 'Could not load the secure payment gateway. Please check your connection and try again.',
+          razorpay_order_id: razorpayOrderId,
+        });
+        return;
+      }
+      // Fallback to simulation (test/no-key setups only)
       return showTestModePaymentModal(options).then(resolve);
     }
 
@@ -248,8 +266,17 @@ export async function initiateRazorpayPayment(
       rzp.open();
     } catch (err: any) {
       console.error('Failed to open Razorpay modal:', err);
-      // Fallback to simulation modal if Razorpay throws client errors
-      showTestModePaymentModal(options).then(resolve);
+      if (isLiveKey) {
+        // Never simulate a live payment — fail honestly instead.
+        resolve({
+          success: false,
+          error: 'Could not open the secure payment gateway. Please try again in a moment.',
+          razorpay_order_id: razorpayOrderId,
+        });
+      } else {
+        // Fallback to simulation modal if Razorpay throws client errors (test/no-key only)
+        showTestModePaymentModal(options).then(resolve);
+      }
     }
   });
 }
@@ -257,6 +284,7 @@ export async function initiateRazorpayPayment(
 /**
  * Interactive Test Mode Gateway & Payment Simulator
  * Runs seamlessly when in test/sandbox environment or before live merchant keys are configured.
+ * Callers must never invoke this for a rzp_live_ key — live failures return an error instead.
  */
 function showTestModePaymentModal(options: RazorpayPaymentOptions): Promise<RazorpayPaymentResult> {
   return new Promise((resolve) => {
