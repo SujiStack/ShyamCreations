@@ -243,6 +243,41 @@ export function isSupabaseConfigured(): boolean {
   return getSupabaseCredentials().isConfigured;
 }
 
+export interface SiteVisitStats {
+  visitCount: number;
+  lastVisitAt?: string;
+}
+
+/** Fire-and-forget visit ping (anon-safe RPC; see site_stats migration). Never throws. */
+export async function recordSiteVisit(): Promise<void> {
+  if (!isSupabaseConfigured()) return;
+  try {
+    await supabase.rpc('record_site_visit');
+  } catch (err) {
+    console.warn('Site visit counter ping failed:', err);
+  }
+}
+
+/** Admin read of the visit counter. Returns null when unavailable/unconfigured. */
+export async function fetchSiteVisitStats(): Promise<SiteVisitStats | null> {
+  if (!isSupabaseConfigured()) return null;
+  try {
+    const { data, error } = await supabase
+      .from('site_stats')
+      .select('visit_count, last_visit_at')
+      .eq('id', 1)
+      .maybeSingle();
+    if (error || !data) return null;
+    return {
+      visitCount: Number(data.visit_count || 0),
+      lastVisitAt: data.last_visit_at || undefined,
+    };
+  } catch (err) {
+    console.warn('Site visit stats fetch failed:', err);
+    return null;
+  }
+}
+
 export interface SupabaseDiagnosticResult {
   isConfigured: boolean;
   url: string;
@@ -1393,7 +1428,11 @@ export async function loginSupabaseAdmin(
  */
 export async function logoutSupabaseAdmin(): Promise<void> {
   try {
-    await supabase.auth.signOut();
+    // Local scope only: clears the persisted session without a network
+    // round-trip. The default global signOut can hang or fail (expired
+    // token) WITHOUT clearing the local session, leaving the admin
+    // apparently still logged in after clicking Log Out.
+    await supabase.auth.signOut({ scope: 'local' });
   } catch (e) {
     console.warn('Failed to sign out admin:', e);
   }
@@ -1516,7 +1555,7 @@ export async function insertSupabaseJewelleryCustomer(
         service: `Jewellery Order: ${customer.productName}`,
         notes: `Delivery Address: ${customer.deliveryAddress} | UTR: ${customer.upiTransactionId}`,
         date: new Date().toISOString().split('T')[0],
-        slot: 'Express Shipping',
+        slot: 'RapidShyp Shipping',
         status: customer.orderStatus || 'Confirmed',
       };
       await supabase.from('bookings').insert([fallbackBookingPayload]);

@@ -328,7 +328,7 @@ export const JewelleryProductView: React.FC<JewelleryProductViewProps> = ({
         id: `jewel-order-${Date.now()}`, ref: refCode,
         serviceCategory: 'Jewellery Rental & Sale',
         serviceName: `${checkoutProduct.name} (${qty} Qty)`,
-        date: new Date().toISOString().split('T')[0], timeSlot: 'Express Shipping',
+        date: new Date().toISOString().split('T')[0], timeSlot: 'RapidShyp Shipping',
         location: `${customerAddress.trim()}, ${deliveryState.trim()} - ${deliveryPincode.trim()}`, clientName: customerName.trim(),
         clientEmail: customerEmail.trim(),
         phone: customerPhone.trim(), wa: customerPhone.trim(),
@@ -341,7 +341,7 @@ export const JewelleryProductView: React.FC<JewelleryProductViewProps> = ({
       };
 
       await insertSupabaseJewelleryCustomer({ orderRef: refCode, customerName: customerName.trim(), phone: customerPhone.trim(), whatsapp: customerPhone.trim(), email: customerEmail.trim(), deliveryAddress: `${customerAddress.trim()}, ${deliveryState.trim()} - ${deliveryPincode.trim()}`, productName: `${checkoutProduct.name} (${qty} Qty)`, jewelleryId: checkoutProduct.id, itemPrice: formattedItemPrice, shippingFee: formattedShipping, totalAmount: formattedTotal, paymentMethod: 'Razorpay (Online Payment)', upiTransactionId: verifiedTxnId, paymentStatus: 'Paid', orderStatus: 'Processing', notes: `${rentalBreakdownInternal ? rentalBreakdownInternal + ' | ' : ''}${SECURITY_DEPOSIT_NOTE} Express Jewellery Checkout. Address: ${customerAddress.trim()} | State: ${deliveryState.trim()} | Pincode: ${deliveryPincode.trim()}` });
-      await insertSupabaseJewelleryBooking({ bookingRef: refCode, clientName: customerName.trim(), phone: customerPhone.trim(), email: customerEmail.trim(), productName: checkoutProduct.name, jewelleryId: checkoutProduct.id, bookingType: isRental ? 'Rental' : 'Purchase', startDate: startDateIso, endDate: endDateIso, durationDays: rental ? rental.days : 1, dailyRate: rental ? `${formatINR(rental.rentalPerDayPerPiece)}/day` : undefined, depositAmount: rental ? formattedDeposit : '₹0', totalPrice: formattedTotal, location: `${customerAddress.trim()}, ${deliveryState.trim()} - ${deliveryPincode.trim()}`, paymentStatus: 'Paid', paymentMethod: 'Razorpay (Online Payment)', transactionId: verifiedTxnId, status: 'Confirmed', notes: `${rentalBreakdownInternal ? rentalBreakdownInternal + ' | ' : ''}${SECURITY_DEPOSIT_NOTE} Express Courier. Qty: ${qty}. Address: ${customerAddress.trim()}` });
+      await insertSupabaseJewelleryBooking({ bookingRef: refCode, clientName: customerName.trim(), phone: customerPhone.trim(), email: customerEmail.trim(), productName: checkoutProduct.name, jewelleryId: checkoutProduct.id, bookingType: isRental ? 'Rental' : 'Purchase', startDate: startDateIso, endDate: endDateIso, durationDays: rental ? rental.days : 1, dailyRate: rental ? `${formatINR(rental.rentalPerDayPerPiece)}/day` : undefined, depositAmount: rental ? formattedDeposit : '₹0', totalPrice: formattedTotal, location: `${customerAddress.trim()}, ${deliveryState.trim()} - ${deliveryPincode.trim()}`, paymentStatus: 'Paid', paymentMethod: 'Razorpay (Online Payment)', transactionId: verifiedTxnId, status: 'Confirmed', notes: `${rentalBreakdownInternal ? rentalBreakdownInternal + ' | ' : ''}${SECURITY_DEPOSIT_NOTE} RapidShyp. Qty: ${qty}. Address: ${customerAddress.trim()}` });
       await decrementProductStockInDb(checkoutProduct.id, qty);
       if (onDecrementStock) await onDecrementStock(checkoutProduct.id, qty);
       if (onAddOrder) await onAddOrder(newOrder);
@@ -360,7 +360,7 @@ export const JewelleryProductView: React.FC<JewelleryProductViewProps> = ({
         serviceName: `${checkoutProduct.name} (${qty} Qty)`,
         serviceCategory: 'Jewellery Rental & Sale',
         date: startDateIso,
-        timeSlot: isRental ? `Express Courier — Rental ${rentalDays} days` : 'Express Courier — Dispatch',
+        timeSlot: isRental ? `RapidShyp — Rental ${rentalDays} days` : 'RapidShyp — Dispatch',
         location: deliveryAddressFull,
         specialRequests: `${rentalBreakdown ? rentalBreakdown + ' | ' : ''}${SECURITY_DEPOSIT_NOTE} Address: ${deliveryAddressFull}`,
         type: 'jewellery',

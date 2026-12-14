@@ -39,6 +39,7 @@ import {
   decrementProductStockInDb,
   logoutCustomerAccount,
   getCurrentCustomerAccount,
+  recordSiteVisit,
 } from './lib/supabaseService';
 import { supabase } from './lib/supabase';
 import {
@@ -92,6 +93,17 @@ export function App() {
   // Ensures the catalogue fetch fires only once per page load (StrictMode
   // double-invokes effects in dev, so guard against duplicate requests).
   const catalogueRequestedRef = useRef(false);
+
+  // Visitor counter: one common total, incremented on every visit (every
+  // full page load). The ref guard only prevents React StrictMode's
+  // dev-only double effect from counting a single load twice; in-app
+  // navigation does not remount App, so it never re-counts.
+  const visitCountedRef = useRef(false);
+  useEffect(() => {
+    if (visitCountedRef.current) return;
+    visitCountedRef.current = true;
+    void recordSiteVisit();
+  }, []);
 
   // On navigation, also clear any active phone lookup search data
   const handleNavigate = (view: ViewMode, category?: ServiceCategoryKey) => {

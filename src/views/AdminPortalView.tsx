@@ -21,6 +21,7 @@ import {
   addSupabaseDisabledSlot,
   deleteSupabaseDisabledSlot,
   testSupabaseConnection,
+  fetchSiteVisitStats,
   updateSupabaseJewelleryTracking,
   SupabaseDiagnosticResult,
 } from '../lib/supabaseService';
@@ -126,6 +127,9 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
       setDbDisabledSlots(disabledSlots);
     }
   }, [disabledSlots]);
+
+  // Website visit counter (site_stats table)
+  const [siteVisitCount, setSiteVisitCount] = useState<number | null>(null);
 
   // Jewellery Customers State
   const [customersList, setCustomersList] = useState<JewelleryCustomer[]>([]);
@@ -263,7 +267,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
           upiTransactionId: b.transactionId || 'GPay-UTR-Verified',
           paymentStatus: 'Paid' as 'Paid',
           orderStatus: (b.status === 'Completed' ? 'Delivered' : 'Processing') as JewelleryCustomer['orderStatus'],
-          notes: b.specialRequests || 'Express Courier Dispatch',
+          notes: b.specialRequests || 'RapidShyp Dispatch',
           });
         });
       setCustomersList(derivedFromBookings);
@@ -351,6 +355,14 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
     // 4. Fetch Jewellery Bookings
     await loadJewelleryBookings();
 
+    // 5. Fetch website visit counter
+    try {
+      const stats = await fetchSiteVisitStats();
+      setSiteVisitCount(stats ? stats.visitCount : null);
+    } catch (e) {
+      console.warn('Error fetching site visit stats:', e);
+    }
+
     setIsRefreshingAll(false);
 
     if (fetchedJewelCount > 0) {
@@ -434,12 +446,16 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
   };
 
   const handleLogout = async () => {
-    // End the Supabase session first, then drop local admin state — the
-    // portal returns to the password login screen immediately.
-    await logoutSupabaseAdmin();
+    console.info('[Admin] Logout clicked');
+    // Drop local admin state FIRST so the portal returns to the password
+    // login screen immediately — never gate this on the sign-out network
+    // call, which can stall/fail (expired token) and leave the UI stuck.
     setIsAuthenticated(false);
     setAdminUser(null);
     setLoginPassword('');
+    // Then end the Supabase session (local scope) so a refresh cannot
+    // restore it — the next Admin entry requires the password again.
+    await logoutSupabaseAdmin();
   };
 
 
@@ -1078,6 +1094,16 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
               </span>
               <span>{isRefreshingAll ? 'Syncing Database...' : 'Fetch Latest DB'}</span>
             </button>
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="px-4 py-2.5 bg-[var(--sc-surface-alt-card)] hover:bg-red-500/20 border border-red-500/40 text-red-400 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer shadow-md"
+              title="Log Out Admin Session"
+            >
+              <span className="material-symbols-outlined text-sm">logout</span>
+              <span>Log Out</span>
+            </button>
           </div>
 
           {adminSection === 'INVENTORY' && (
@@ -1102,7 +1128,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
         </div>
 
         {/* Executive Stat Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
           <div className="bg-[var(--sc-surface-alt-card)] p-6 rounded-2xl border border-[var(--sc-border-dark)] space-y-2">
             <div className="flex justify-between items-center text-[#8A7F72]">
               <span className="text-xs uppercase font-bold tracking-wider">
@@ -1142,6 +1168,19 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
               {dbProducts.length} Products
             </p>
             <p className="text-[11px] text-[#5F9E7D]">Catalogue items online</p>
+          </div>
+
+          <div className="bg-[var(--sc-surface-alt-card)] p-6 rounded-2xl border border-[var(--sc-border-dark)] space-y-2">
+            <div className="flex justify-between items-center text-[#8A7F72]">
+              <span className="text-xs uppercase font-bold tracking-wider">
+                Website Visits
+              </span>
+              <span className="material-symbols-outlined text-[#E0B45F]">visibility</span>
+            </div>
+            <p className="font-serif text-3xl font-bold text-white">
+              {siteVisitCount === null ? '—' : `${siteVisitCount.toLocaleString('en-IN')} Visits`}
+            </p>
+            <p className="text-[11px] text-[#8A7F72]">Total visits (every page load)</p>
           </div>
         </div>
 
